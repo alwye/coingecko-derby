@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "derby",
+  "project_id": "a8420219-f23a-4524-b580-ec58209e65f0"
+}
