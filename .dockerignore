@@ -1,0 +1,12 @@
+.git
+.beads
+.agents
+.claude
+.codex
+node_modules
+data
+test
+docs
+.env
+.env.*
+*.log

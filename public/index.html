@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Long Tail Derby</title>
+  <meta name="description" content="Eight tokens from new Solana pools race for three minutes. Pick one and try to beat the Monkey. No money involved.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Long Tail Derby</h1>
+      <p class="tagline">Eight tokens from Solana pools opened in the last hour race for three minutes. Pick one. Try to beat the Monkey. No money involved.</p>
+    </div>
+    <div class="top-side">
+      <span id="status" class="pill">Loading</span>
+      <button id="call" class="btn btn-call" type="button" hidden>Call the next race</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="race" aria-label="Race">
+      <div class="race-head">
+        <div>
+          <h2 id="race-title">Waiting for a race</h2>
+          <p id="race-sub" class="sub"></p>
+        </div>
+        <div id="clock" class="clock" aria-live="off"></div>
+      </div>
+      <div id="notice" class="notice" hidden></div>
+      <div id="gathering" class="gathering" hidden>Picking the field: reading new Solana pools and checking which are still trading.</div>
+      <div id="track" class="track"></div>
+      <div class="race-foot">
+        <ol id="caller" class="caller" aria-live="polite"></ol>
+        <a class="attrib" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data by Coingecko API</a>
+      </div>
+    </section>
+
+    <section id="result" class="panel result" hidden aria-label="Result"></section>
+
+    <section class="panel" aria-label="Runners">
+      <div class="panel-head">
+        <h2>The field</h2>
+        <a class="attrib" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data by Coingecko API</a>
+      </div>
+      <p id="monkey-line" class="sub"></p>
+      <div id="cards" class="cards"></div>
+    </section>
+
+    <section class="panel two-col">
+      <div>
+        <div class="panel-head">
+          <h2>Does the form guide beat the Monkey?</h2>
+          <a class="attrib" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data by Coingecko API</a>
+        </div>
+        <div id="stats"></div>
+        <p id="record" class="record"></p>
+      </div>
+      <div>
+        <div class="panel-head">
+          <h2>Recent races</h2>
+          <a class="attrib" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data by Coingecko API</a>
+        </div>
+        <ol id="history" class="history"></ol>
+      </div>
+    </section>
+
+    <section class="panel how">
+      <h2>How it works</h2>
+      <ul>
+        <li><b>The field.</b> Solana pools opened in the last hour with at least $10k of liquidity, and in the last hour 100 trades by at least 20 buyers and 20 sellers. Each needs a trade in the last 2 minutes and trades in 5 of the last 10 minutes (or 300 trades inside 10 minutes). Pools where one side outnumbers the other ten to one are left out.</li>
+        <li><b>Live positions.</b> Price change since the bell, from the Coingecko price stream. The horse in front has gained the most.</li>
+        <li><b>Official result.</b> After the finish the server reads each pool's trades on Solana and compares a trade just before the bell with one just before the finish. Both are linked. If either trade can't be read in time, both ends use the price feed and the result says feed price. A race needs results for at least half the field, or it doesn't count.</li>
+        <li><b>The form guide.</b> A score out of 10: 40% the share of last-hour traders who bought, 30% the last five minutes of price, 30% whether the creator still holds. The top score is the form favourite.</li>
+        <li><b>The Monkey.</b> Picks a lane from a finalized Solana block: the sha256 of the block hash as base58 text, first 8 hex digits read as a number, modulo the field size, plus one. If no block can be read in time, the server draws instead and the page says so.</li>
+        <li><b>No money.</b> There is nothing to buy here and nothing here is advice. These tokens are an hour old, and most of them go to zero.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a class="attrib" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data by Coingecko API</a>
+    <span>Prices, pools, trades and wallets from the Coingecko API. Blocks from Solana.</span>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

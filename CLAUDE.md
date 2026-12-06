@@ -60,18 +60,20 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
-_Add your build and test commands here_
-
 ```bash
-# Example:
-# npm install
-# npm test
+npm test                         # node:test, no dependencies to install
+ENV_FILE=../../.env npm start    # the key lives in the monorepo root .env
 ```
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+Node 22 server, no dependencies, no build step. See README.md "Code" for the file map.
+Race phases: idle → gathering → paddock → running → photo → result → idle (`src/race.js`).
+Live positions come from the Coingecko WebSocket stream; the official result comes from trade tapes (`src/settle.js`).
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- Never print, log or copy the Coingecko API key. It goes only in the `x-cg-pro-api-key` header. `src/log.js` redacts it.
+- Show "Data by Coingecko API" (lower-case g, linked to https://www.coingecko.com/en/api) wherever API data appears.
+- UI and docs copy: short, plain sentences.
+- Pure logic (settlement, field rules, stats) stays in functions with tests in `test/`.

@@ -4,3 +4,11 @@
 *.db
 .beads-credential-key
 .beads/proxieddb/
+
+# App
+node_modules/
+data/
+.env
+.env.*
+!.env.example
+*.log
