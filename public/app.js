@@ -384,7 +384,7 @@ function cardLines(r) {
   lines.push([`Last hour: ${r.h1.buyers.toLocaleString()} wallets bought, ${r.h1.sellers.toLocaleString()} sold`]);
   const wallets = r.h1.buyers + r.h1.sellers;
   const perWallet = wallets ? (r.h1.buys + r.h1.sells) / wallets : 0;
-  if (perWallet >= 8) lines.push([`${perWallet.toFixed(0)} trades per wallet in the last hour: mostly bots`, 'warn']);
+  if (perWallet >= 8) lines.push([`${perWallet.toFixed(0)} trades per wallet in the last hour`, 'warn']);
   if (r.changeM5 !== null) lines.push([`Last 5 minutes: ${f.pct(r.changeM5, 0)}`]);
   if (r.holders) lines.push([`${r.holders.toLocaleString()} holders${r.top10Pct !== null ? `, top 10 own ${r.top10Pct.toFixed(0)}%` : ''}`]);
   else lines.push(['Holders: not counted yet']);

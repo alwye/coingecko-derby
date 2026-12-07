@@ -70,12 +70,12 @@
     <section class="panel how">
       <h2>How it works</h2>
       <ul>
-        <li><b>The field.</b> Solana pools opened in the last hour with at least $10k of liquidity, and in the last hour 100 trades by at least 20 buyers and 20 sellers. Each needs a trade in the last 2 minutes and trades in 5 of the last 10 minutes (or 300 trades inside 10 minutes). Pools where one side outnumbers the other ten to one are left out.</li>
+        <li><b>The field.</b> Solana pools opened in the last hour with at least $10k of liquidity, and in the last hour 100 trades by at least 20 buyers and 20 sellers. Each needs a trade in the last 2 minutes and trades in 5 of the last 10 minutes (or 290 trades inside 10 minutes). Pools where one side outnumbers the other ten to one are left out.</li>
         <li><b>Live positions.</b> Price change since the bell, from the Coingecko price stream. The horse in front has gained the most.</li>
         <li><b>Official result.</b> After the finish the server reads each pool's trades on Solana and compares a trade just before the bell with one just before the finish. Both are linked. If either trade can't be read in time, both ends use the price feed and the result says feed price. A race needs results for at least half the field, or it doesn't count.</li>
         <li><b>The form guide.</b> A score out of 10: 40% the share of last-hour traders who bought, 30% the last five minutes of price, 30% whether the creator still holds. The top score is the form favourite.</li>
         <li><b>The Monkey.</b> Picks a lane from a finalized Solana block: the sha256 of the block hash as base58 text, first 8 hex digits read as a number, modulo the field size, plus one. If no block can be read in time, the server draws instead and the page says so.</li>
-        <li><b>No money.</b> There is nothing to buy here and nothing here is advice. These tokens are an hour old, and most of them go to zero.</li>
+        <li><b>No money.</b> No wallets, no payments, and nothing here is advice. The pools are under an hour old, and their prices can move tens of percent in three minutes.</li>
       </ul>
     </section>
   </main>

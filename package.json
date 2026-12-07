@@ -1,7 +1,7 @@
 {
   "name": "long-tail-derby",
   "version": "0.1.0",
-  "description": "Eight Solana tokens born in the last hour race for three minutes. Data by Coingecko API.",
+  "description": "Eight tokens from Solana pools opened in the last hour race for three minutes. Data by Coingecko API.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -11,6 +11,6 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   }
 }
