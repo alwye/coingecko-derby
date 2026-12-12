@@ -1,0 +1,55 @@
+# Fly.io settings for the Long Tail Derby server: one machine that never stops, with the races on a volume.
+# Not yet tested on a host: the first 'fly deploy' is the first build of this image.
+# Replace the two placeholders before the first deploy:
+#   app: a name you own (fly apps create <name>); primary_region: a region code such as 'fra' or 'iad'.
+# Create the volume once, in that region: fly volumes create derby_data --size 1 --region <region>
+# The Coingecko key is a secret: a person sets it with 'fly secrets', never in this file.
+# 'fly secrets import' reads it from stdin, so it stays off the screen and out of the shell history:
+#   read -rs KEY && printf 'COINGECKO_API_KEY=%s\n' "$KEY" | fly secrets import && unset KEY
+# A keyed Solana RPC for the Monkey's block is set the same way, as SOLANA_RPC_URL. Without it the
+# public mainnet RPC is used.
+# A race runs in one process, so keep one machine. One volume gives one machine; don't scale up.
+
+app = 'derby-change-me'
+primary_region = 'change-me'
+
+# On a stop or deploy the server gets SIGTERM and exits within 2 s. A race on the track is lost.
+kill_signal = 'SIGTERM'
+kill_timeout = 5
+
+[env]
+  HOST = '0.0.0.0'
+  PORT = '3000'
+  DATA_DIR = '/data'
+  # Fly's proxy is the one proxy in front: the visitor is the last X-Forwarded-For entry.
+  TRUST_PROXY = '1'
+  # Daily caps for a key shared with other apps. The measured race used about 170 credits
+  # (6 Dec 2026), so 25 races come to about 4,250.
+  MAX_RACES_PER_DAY = '25'
+  MAX_CREDITS_PER_DAY = '4500'
+
+# Saved races and the day's usage live here, so the daily caps survive a restart. On the first
+# start the entrypoint copies the recorded races in docs/races into the empty races folder.
+[[mounts]]
+  source = 'derby_data'
+  destination = '/data'
+  initial_size = '1gb'
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # /healthz answers 200 while the server serves, with the day's calls, stream messages and credits.
+  [[http_service.checks]]
+    grace_period = '20s'
+    interval = '30s'
+    method = 'GET'
+    path = '/healthz'
+    timeout = '5s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

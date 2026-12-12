@@ -1,12 +1,26 @@
+# Allowlist: only what the server needs goes into the image, plus the recorded races that the
+# entrypoint copies into an empty data folder on first start.
+*
+!package.json
+!LICENSE
+!docker-entrypoint.sh
+!src/
+!public/
+!docs/races/
+
+# Never in the image, even if the allowlist above grows.
+data/
+.env*
+**/.env*
+**/*.env
 .git
 .beads
-.agents
 .claude
 .codex
+.agents
 node_modules
-data
-test
-docs
-.env
-.env.*
-*.log
+**/node_modules
+test/
+**/*.log
+**/*.tmp
+**/.DS_Store

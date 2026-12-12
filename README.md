@@ -19,7 +19,7 @@ git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
-npm test               # 41 tests, no key, no network
+npm test               # 43 tests, no key, no network
 ```
 
 Press **Call the next race**. The paddock opens a few seconds later, the bell goes after 60 seconds and the finish 3 minutes after that. The official result follows between 15 seconds and about 3 minutes after the finish, depending on how far behind the trade API is.
@@ -35,7 +35,7 @@ COINGECKO_API_KEY=replay-only npm start   # open http://127.0.0.1:3000/race/2026
 
 With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. With a real key, the same copy adds the four races to your stats.
 
-With Docker:
+With Docker (not yet tested on a host: the image has not been built yet). On its first start the container copies the four races in `docs/races/` into the empty volume:
 
 ```sh
 docker build -t long-tail-derby .
@@ -116,17 +116,29 @@ Four races is a small sample. The stats panel updates after every race, and ever
 
 ## Tests
 
-`npm test` runs 41 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, replay-only mode, the refused-key and missing-key messages, and the attribution wording. They need no key and no network.
+`npm test` runs 43 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, replay-only mode, the refused-key and missing-key messages, the attribution wording, and the Docker entrypoint's first-start copy of the recorded races. They need no key and no network.
 
 ## Deploy
 
-The app runs as one container with one volume. The command at the end of this section is for a VPS with Docker; on another container host, set up the same pieces.
+Not yet tested on a host. The `Dockerfile`, `docker-entrypoint.sh` and `fly.toml` have not been built or run yet; the first deploy is their first test.
+
+The app runs as one container with one volume.
 
 1. Build the image from the `Dockerfile` (Node 22 Alpine, no dependencies). It listens on `0.0.0.0:3000` and keeps its data in `/data`.
 2. Put `COINGECKO_API_KEY` in the host's secret store, never in the image. Set `SOLANA_RPC_URL` to your RPC provider.
-3. Mount a volume at `/data`. Races and the day's usage live there, so the daily caps survive a restart. The image runs as the non-root `node` user (uid 1000), and the server exits at start if it cannot write to `/data`. A Docker named volume, as in the command below, takes the image's ownership. On Railway set `RAILWAY_RUN_UID=0` (Railway's volume docs, read 2026-12-07). On any host whose volumes mount as root, chown the mount to uid 1000 first.
+3. Mount a volume at `/data`. Races and the day's usage live there, so the daily caps survive a restart. The container starts as root. Its entrypoint copies the races in `docs/races/` into `/data/races` if that folder has no race yet, hands `/data` to the `node` user (uid 1000), then runs the server as `node`. To start with no races, set `SEED_DIR` to a folder that does not exist.
 4. Behind one reverse proxy, set `TRUST_PROXY=1` so the per-address limits see the visitor's address. The live page uses server-sent events at `/api/events`: turn off response buffering for that path (the server sends `X-Accel-Buffering: no`, which nginx follows).
 5. Run one instance, and use `GET /healthz` as the health check. It also shows the day's calls, stream messages and credits.
+
+On Fly.io, `fly.toml` sets one machine, a 1 GB `derby_data` volume at `/data`, `TRUST_PROXY=1`, caps of 25 races and 4,500 credits a day, and `/healthz` as the check. Put your app name and region in it, then:
+
+```sh
+fly volumes create derby_data --size 1 --region <region>
+read -rs KEY && printf 'COINGECKO_API_KEY=%s\n' "$KEY" | fly secrets import && unset KEY
+fly deploy
+```
+
+The second line reads the key without showing it and keeps it out of the shell history.
 
 On a VPS, with the variables in `/etc/derby.env`:
 
