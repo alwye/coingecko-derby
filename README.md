@@ -87,7 +87,7 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
    - **Called off.** A race needs results for at least half its field. Otherwise it is called off and not saved.
 5. **Result.** Placings with both pinned trades linked on Solscan, the trades and wallets in each pool during the race, your pick against the Monkey, the form favourite and the crowd's pick (the most-picked horse, if one has more picks than any other). The result shows for 40 seconds, then the next race can be called. Races are saved as JSON in `data/races/`, and `/race/<id>` replays one at 4x.
 
-![The field in the paddock of race 20261206-042844-b376](docs/field.png)
+![The field of race 20261206-042844-b376, from its replay](docs/field.png)
 
 ![The official result of race 20261206-042844-b376, each price linked to its Solana trade](docs/result.png)
 
