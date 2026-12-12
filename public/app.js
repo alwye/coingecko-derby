@@ -375,23 +375,20 @@ function renderRace() {
     }[phase] || '';
   } else {
     ui.title.textContent = `Replay: race of ${f.dayUtc(race.bellAt)} ${f.timeUtc(race.bellAt)}`;
-    const next = {
-      'replay-only': 'This server has no API key, so it shows replays only.',
-      'daily-cap': 'No more live races today.',
-    }[state?.noCallReason] || `Press Call the next race to start a live one; you pick in the ${state?.settings?.paddockSeconds ?? 60} seconds before the bell.`;
-    ui.sub.textContent = `A recorded race, at ${REPLAY_SPEED}x speed. ${next}`;
+    // The next step matches the button: Call, Watch, or none while it is hidden.
+    let next = '';
+    if (state?.noCallReason === 'replay-only') next = 'This server has no API key, so it shows replays only.';
+    else if (canWatchLive) next = 'A live race is on: press Watch the live race.';
+    else if (state?.noCallReason === 'daily-cap') next = 'No more live races today.';
+    else if (phase === 'idle' && state.canCall) {
+      next = `Press Call the next race to start a live one; you pick in the ${state.settings?.paddockSeconds ?? 60} seconds before the bell.`;
+    }
+    ui.sub.textContent = `A recorded race, at ${REPLAY_SPEED}x speed.${next ? ` ${next}` : ''}`;
   }
   track.setGallop((live && phase === 'running') || (view.kind === 'replay' && !view.done));
   track.setMarks({ favourite: race.favouriteLane, monkey: race.monkey.lane, you: yourPick(race) });
   renderCards();
   renderResult();
-}
-
-// Realised PnL in plain words: profit or loss on what the wallet has sold.
-function soldFor(usd) {
-  if (usd >= 0.5) return `made ${f.usd(usd)} on what it sold`;
-  if (usd <= -0.5) return `lost ${f.usd(-usd)} on what it sold`;
-  return 'broke even on what it sold';
 }
 
 function cardLines(r) {
@@ -411,7 +408,10 @@ function cardLines(r) {
     else if (c.holdPct > 0) lines.push([`Creator still holds ${c.holdPct.toFixed(1)}%`]);
     else lines.push(['Creator holds none']);
     const rec = c.record;
-    if (rec?.tokensTraded > 1) lines.push([`Creator's wallet has traded ${rec.tokensTraded.toLocaleString()} tokens and ${soldFor(rec.realisedUsd)}`]);
+    if (rec?.tokensTraded > 1) {
+      const sold = f.soldFor(rec.realisedUsd);
+      lines.push([`Creator's wallet has traded ${rec.tokensTraded.toLocaleString()} tokens${sold ? ` and ${sold}` : ''}`]);
+    }
     else if (rec) lines.push(["Creator's wallet has no other trading history"]);
   }
   return lines;
@@ -666,8 +666,9 @@ function renderHistory(list) {
     const w = x.winners?.length ? x.winners : x.winner ? [x.winner] : [];
     a.append(el('span', null, w.length > 1 ? `Dead heat: ${w.map((y) => y.symbol).join(', ')}` : w.length ? `${w[0].symbol} won, ${f.pct(w[0].pct, 0)}` : 'No winner'));
     // Races shorter than the 3-minute default were test races (one so far: 90 s on 6 Dec 2026).
+    // A server set to shorter races does not call its own races tests.
     const secs = Math.round((x.finishAt - x.bellAt) / 1000);
-    const test = secs < 180 ? `test race, ${secs} s · ` : '';
+    const test = secs < Math.min(180, state?.settings?.raceSeconds ?? 180) ? `test race, ${secs} s · ` : '';
     a.append(el('span', 'meta', `${test}form ${f.ordinal(x.favourite.place)} · Monkey ${f.ordinal(x.monkey.place)}`));
     li.append(a);
     ui.history.append(li);

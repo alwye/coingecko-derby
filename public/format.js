@@ -15,6 +15,15 @@ export function signedUsd(n) {
   return n >= 0.5 ? `+${usd(n)}` : usd(n);
 }
 
+// Realised PnL in plain words: profit or loss on what a wallet has sold.
+// null when there is no figure, so the card says nothing rather than "broke even".
+export function soldFor(n) {
+  if (n === null || n === undefined || !Number.isFinite(n)) return null;
+  if (n >= 0.5) return `made ${usd(n)} on what it sold`;
+  if (n <= -0.5) return `lost ${usd(-n)} on what it sold`;
+  return 'broke even on what it sold';
+}
+
 export function pct(n, digits = 1) {
   if (n === null || n === undefined || !Number.isFinite(n)) return '–';
   const text = Math.abs(n).toFixed(digits);
