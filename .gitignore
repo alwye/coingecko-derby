@@ -12,3 +12,11 @@ data/
 .env.*
 !.env.example
 *.log
+
+# Agent tooling (kept on disk, not published)
+.beads/
+.claude/
+.codex/
+.agents/
+AGENTS.md
+CLAUDE.md
