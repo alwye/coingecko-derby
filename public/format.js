@@ -50,3 +50,39 @@ export function ordinal(n) {
 }
 
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---- page lines that depend on the server state (s is /api/state)
+
+// The second sentence under a replay's title. It names the step the top button offers:
+// Call, Watch, or nothing while the button is hidden.
+export function replayNextStep(s, canWatchLive) {
+  if (s?.noCallReason === 'replay-only') return 'This server has no API key, so it shows replays only.';
+  if (canWatchLive) return 'A live race is on: press Watch the live race.';
+  if (s?.noCallReason === 'daily-cap') return 'No more live races today.';
+  if (s?.phase === 'idle' && s.canCall) {
+    return `Press Call the next race to start a live one; you pick in the ${s.settings?.paddockSeconds ?? 60} seconds before the bell.`;
+  }
+  return '';
+}
+
+// Title and line for an empty track. A replay-only server cannot call a race, so it says how
+// to add the recorded ones.
+export function noRaceText(s) {
+  if (s?.noCallReason === 'replay-only') {
+    return { title: 'No saved races on this server', sub: 'Copy docs/races/*.json into data/races/ and restart (README, Run it).' };
+  }
+  return { title: 'No races yet', sub: 'Call the first race. It takes about five minutes from the call to the result.' };
+}
+
+// The player's record before their first pick.
+export function noRecordText(s) {
+  return s?.noCallReason === 'replay-only'
+    ? 'This server shows replays only, so there are no picks to record.'
+    : 'Pick a horse in the paddock to start your record against the Monkey.';
+}
+
+// Races shorter than the 3-minute default were test races (one so far: 90 s on 6 Dec 2026).
+// A server set to shorter races does not call its own races tests.
+export function testRaceNote(secs, raceSeconds) {
+  return secs < Math.min(180, raceSeconds ?? 180) ? `test race, ${secs} s · ` : '';
+}

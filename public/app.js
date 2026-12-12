@@ -348,12 +348,10 @@ function renderRace() {
       ui.sub.textContent = 'The paddock opens in a few seconds.';
     } else if (replayLoading || !state) {
       ui.title.textContent = 'Loading';
-    } else if (state.noCallReason === 'replay-only') {
-      ui.title.textContent = 'No saved races on this server';
-      ui.sub.textContent = 'Copy docs/races/*.json into data/races/ and restart (README, Run it).';
     } else {
-      ui.title.textContent = 'No races yet';
-      ui.sub.textContent = 'Call the first race. It takes about five minutes from the call to the result.';
+      const text = f.noRaceText(state);
+      ui.title.textContent = text.title;
+      ui.sub.textContent = text.sub;
     }
     ui.cards.replaceChildren();
     ui.monkey.textContent = '';
@@ -375,14 +373,7 @@ function renderRace() {
     }[phase] || '';
   } else {
     ui.title.textContent = `Replay: race of ${f.dayUtc(race.bellAt)} ${f.timeUtc(race.bellAt)}`;
-    // The next step matches the button: Call, Watch, or none while it is hidden.
-    let next = '';
-    if (state?.noCallReason === 'replay-only') next = 'This server has no API key, so it shows replays only.';
-    else if (canWatchLive) next = 'A live race is on: press Watch the live race.';
-    else if (state?.noCallReason === 'daily-cap') next = 'No more live races today.';
-    else if (phase === 'idle' && state.canCall) {
-      next = `Press Call the next race to start a live one; you pick in the ${state.settings?.paddockSeconds ?? 60} seconds before the bell.`;
-    }
+    const next = f.replayNextStep(state, canWatchLive);
     ui.sub.textContent = `A recorded race, at ${REPLAY_SPEED}x speed.${next ? ` ${next}` : ''}`;
   }
   track.setGallop((live && phase === 'running') || (view.kind === 'replay' && !view.done));
@@ -643,11 +634,11 @@ function renderStats(s) {
   ui.stats.append(el('p', 'fine', 'Small samples swing a lot. Every race is recorded and replayable, so the numbers can be checked.'));
 }
 
-function renderRecord(you, noCallReason) {
+// s is an /api/state reply: it carries the player's record and whether races can be called.
+function renderRecord(s) {
+  const you = s.you;
   if (!you?.races) {
-    ui.record.textContent = noCallReason === 'replay-only'
-      ? 'This server shows replays only, so there are no picks to record.'
-      : 'Pick a horse in the paddock to start your record against the Monkey.';
+    ui.record.textContent = f.noRecordText(s);
     return;
   }
   const heats = you.deadHeat ? `, ${f.plural(you.deadHeat, 'dead heat')}` : '';
@@ -667,10 +658,7 @@ function renderHistory(list) {
     a.append(el('span', 'when', f.timeUtc(x.bellAt).replace(' UTC', '')));
     const w = x.winners?.length ? x.winners : x.winner ? [x.winner] : [];
     a.append(el('span', null, w.length > 1 ? `Dead heat: ${w.map((y) => y.symbol).join(', ')}` : w.length ? `${w[0].symbol} won, ${f.pct(w[0].pct, 0)}` : 'No winner'));
-    // Races shorter than the 3-minute default were test races (one so far: 90 s on 6 Dec 2026).
-    // A server set to shorter races does not call its own races tests.
-    const secs = Math.round((x.finishAt - x.bellAt) / 1000);
-    const test = secs < Math.min(180, state?.settings?.raceSeconds ?? 180) ? `test race, ${secs} s · ` : '';
+    const test = f.testRaceNote(Math.round((x.finishAt - x.bellAt) / 1000), state?.settings?.raceSeconds);
     a.append(el('span', 'meta', `${test}form ${f.ordinal(x.favourite.place)} · Monkey ${f.ordinal(x.monkey.place)}`));
     li.append(a);
     ui.history.append(li);
@@ -686,7 +674,7 @@ async function refreshPanels() {
     ]);
     renderStats(stats);
     renderHistory(races.races);
-    renderRecord(mine.you, mine.noCallReason);
+    renderRecord(mine);
   } catch {
     // Panels stay as they are; the next result retries.
   }
@@ -733,7 +721,7 @@ ui.call.addEventListener('click', async () => {
 async function boot() {
   try {
     const s = await getJson(`/api/state?guest=${GUEST}`);
-    renderRecord(s.you, s.noCallReason);
+    renderRecord(s);
     onState(s);
   } catch {
     localNotice = 'Could not reach the server.';
