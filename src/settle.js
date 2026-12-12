@@ -77,7 +77,9 @@ export function liveness(trades, rawCount, nowMs) {
 }
 
 // What happened in the pool between the bell and the finish, from the finish page.
-export function raceActivity(trades, rawCount, bellAt, finishAt) {
+// The counts are complete only when that page reaches back to the bell and its trades
+// caught up with the finish (the finish settled on a trade).
+export function raceActivity(trades, rawCount, bellAt, finishAt, finishSettled = true) {
   const from = Math.floor(bellAt / 1000) * 1000;
   const during = trades.filter((t) => t.ts > from && t.ts <= finishAt);
   let buyUsd = 0, sellUsd = 0, biggestSellUsd = 0, biggestBuyUsd = 0;
@@ -92,7 +94,7 @@ export function raceActivity(trades, rawCount, bellAt, finishAt) {
     sellUsd: Math.round(sellUsd),
     biggestBuyUsd: Math.round(biggestBuyUsd),
     biggestSellUsd: Math.round(biggestSellUsd),
-    complete: windowCovers(trades, rawCount, from),
+    complete: finishSettled && windowCovers(trades, rawCount, from),
   };
 }
 
@@ -158,7 +160,7 @@ export function settleRunner({ start, finish, bellAt, finishAt, bellPrice, finis
     pct: pct === null ? null : Math.round(pct * 100) / 100,
     start: a,
     finish: b,
-    activity: finish ? raceActivity(finish.trades, finish.rawCount, bellAt, finishAt) : null,
+    activity: finish ? raceActivity(finish.trades, finish.rawCount, bellAt, finishAt, !!finishTape) : null,
   };
 }
 

@@ -131,6 +131,20 @@ test('settleRunner never mixes a trade with a feed price', () => {
   assert.equal(r.start.tx, null);
 });
 
+test('race activity counts as complete only when the finish tape caught up', () => {
+  const start = tape([raw(3, 1.2), raw(-1, 1.0), raw(-2, 1.0)], 20);
+  const settled = tape([raw(63, 2), raw(59, 1.5), raw(30, 1.4), raw(-1, 1.0)], 80);
+  const done = settleRunner({ start, finish: settled, bellAt: T0, finishAt: T0 + 60_000, bellPrice: 1, finishPrice: 2 });
+  assert.equal(done.activity.trades, 2);
+  assert.equal(done.activity.complete, true);
+  // Read 10 s after the finish, the newest trade is from 30 s into the race: the API is behind.
+  const behind = tape([raw(30, 1.4), raw(10, 1.2), raw(-1, 1.0)], 70);
+  const r = settleRunner({ start, finish: behind, bellAt: T0, finishAt: T0 + 60_000, bellPrice: 1, finishPrice: 2 });
+  assert.equal(r.start.source, 'feed');
+  assert.equal(r.activity.trades, 2);
+  assert.equal(r.activity.complete, false);
+});
+
 test('settleRunner gives no result without trades or feed prices at both ends', () => {
   const lagging = tape([raw(-90, 1)], 10);
   const r = settleRunner({ start: lagging, finish: lagging, bellAt: T0, finishAt: T0 + 60_000, bellPrice: 2, finishPrice: null });

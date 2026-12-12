@@ -474,6 +474,15 @@ function renderCards() {
   }
 }
 
+// Trades in the pool during the race. On a feed-price result the trade pages never caught up
+// with the finish, so the counts would be short; races saved before 12 Dec 2026 still mark them complete.
+function activityLine(x) {
+  const a = x.activity;
+  if (x.start?.source === 'feed') return 'Trades during the race: not available, the trade API was behind';
+  if (!a) return '';
+  return `${a.complete ? '' : 'at least '}${f.plural(a.trades, 'trade')} by ${f.plural(a.wallets, 'wallet')} during the race; bought ${f.usd(a.buyUsd)}, sold ${f.usd(a.sellUsd)}`;
+}
+
 function renderResult() {
   const race = view?.race;
   const res = race?.result;
@@ -503,8 +512,7 @@ function renderResult() {
       tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'start trade'), link(`${SOLSCAN}/tx/${x.finish.tx}`, 'finish trade'));
     } else tx.append(el('span', null, 'feed price'));
     li.append(tx);
-    const a = x.activity;
-    li.append(el('span', 'act', a ? `${a.complete ? '' : 'at least '}${f.plural(a.trades, 'trade')} by ${f.plural(a.wallets, 'wallet')} during the race; bought ${f.usd(a.buyUsd)}, sold ${f.usd(a.sellUsd)}` : ''));
+    li.append(el('span', 'act', activityLine(x)));
     ol.append(li);
   }
   ui.result.append(ol);
