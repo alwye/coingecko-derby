@@ -1,5 +1,4 @@
 import http from 'node:http';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config, assertConfig } from './config.js';
@@ -8,6 +7,7 @@ import { usageToday, keepUsage } from './cg.js';
 import { Store, isRaceId } from './store.js';
 import { RaceEngine, UserError } from './race.js';
 import { sha256Hex, clientIp } from './util.js';
+import { createStatic, SECURITY } from './static.js';
 
 try {
   assertConfig();
@@ -17,36 +17,10 @@ try {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const publicDir = path.join(root, 'public');
+const site = createStatic(path.join(root, 'public'));
 const store = new Store(path.resolve(root, config.dataDir));
 keepUsage(path.resolve(root, config.dataDir));
 const engine = new RaceEngine(store);
-
-const CSP = [
-  "default-src 'self'",
-  "img-src 'self' data: https://assets.geckoterminal.com https://coin-images.coingecko.com https://assets.coingecko.com",
-  "style-src 'self'",
-  "script-src 'self'",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
-const SECURITY = {
-  'content-security-policy': CSP,
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'strict-origin-when-cross-origin',
-};
-
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.json': 'application/json; charset=utf-8',
-};
 
 // ---- helpers
 
@@ -172,31 +146,6 @@ function events(req, res, ip) {
   });
 }
 
-// ---- static files
-
-function serveStatic(res, pathname) {
-  const rel = pathname === '/' || pathname.startsWith('/race/') ? '/index.html' : pathname;
-  let file;
-  try {
-    const decoded = decodeURIComponent(rel);
-    if (decoded.includes('\0')) return json(res, 404, { error: 'Not found.' });
-    file = path.join(publicDir, path.normalize(decoded));
-  } catch {
-    return json(res, 400, { error: 'Bad path.' });
-  }
-  const type = TYPES[path.extname(file)];
-  if (!file.startsWith(publicDir + path.sep) || !type) return json(res, 404, { error: 'Not found.' });
-  fs.readFile(file, (err, buf) => {
-    if (err) return json(res, 404, { error: 'Not found.' });
-    res.writeHead(200, {
-      'content-type': type,
-      'cache-control': type.startsWith('text/html') ? 'no-cache' : 'public, max-age=300',
-      ...SECURITY,
-    });
-    res.end(buf);
-  });
-}
-
 // ---- routes
 
 async function route(req, res) {
@@ -253,7 +202,7 @@ async function route(req, res) {
     return json(res, 200, { ok: true, phase: engine.phase, usage: usageToday(), races: store.index.length });
   }
 
-  if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(res, p);
+  if (req.method === 'GET' || req.method === 'HEAD') return site.serve(req, res, p);
   return json(res, 405, { error: 'Method not allowed.' });
 }
 
