@@ -202,6 +202,11 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 32px 40px; }
   .cards { grid-template-columns: 1fr; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .race-foot { flex-direction: column; }
+  .src { text-align: left; }
+  .panel-head { flex-wrap: wrap; row-gap: 0; }
+  .panel-head > .src { flex-basis: 100%; margin-bottom: 8px; }
+  .history a { grid-template-columns: 56px 1fr; row-gap: 0; }
+  .history .meta { grid-column: 2; }
 }
 
 .hash { font: 11px var(--mono); overflow-wrap: anywhere; color: var(--muted); }
