@@ -2,7 +2,7 @@
 
 Eight tokens from Solana pools opened in the last hour race for three minutes on their real prices. Before the bell you read each runner's form, built from onchain data, and pick one. The Monkey picks a lane from a Solana block hash. The official result is pinned to two Solana trades per runner, or to the price feed (marked so) when the trade API falls too far behind. Every finished race is saved, so over time the stats answer one question: does reading the data on a new token beat a monkey? No money involved.
 
-Data by [Coingecko API](https://www.coingecko.com/en/api).
+Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
 ![A recorded race, replayed: COPYCAT #4 leads at +45.9% with 35 seconds to go](docs/race.png)
 

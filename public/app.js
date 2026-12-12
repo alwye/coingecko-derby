@@ -480,7 +480,7 @@ function renderResult() {
   if (!show) return;
   ui.result.replaceChildren();
   const head = el('div', 'panel-head');
-  head.append(el('h2', null, 'Official result'), link('https://www.coingecko.com/en/api', 'Data by Coingecko API', 'attrib'));
+  head.append(el('h2', null, 'Official result'), link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'));
   ui.result.append(head);
   ui.result.append(el('p', 'fine', 'Prices are Solana trades unless marked feed price: of the last few trades before the bell, the one nearest their median, and the same before the finish. Trades from the Coingecko API.'));
 

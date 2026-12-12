@@ -1,7 +1,7 @@
 {
   "name": "long-tail-derby",
   "version": "0.1.0",
-  "description": "Eight tokens from Solana pools opened in the last hour race for three minutes. Data by Coingecko API.",
+  "description": "Eight tokens from Solana pools opened in the last hour race for three minutes. Powered by Coingecko API.",
   "type": "module",
   "private": true,
   "license": "MIT",
