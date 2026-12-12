@@ -17,7 +17,7 @@ test('a refused key says so; other failures ask to try again', () => {
   }
 });
 
-test('with no key the server prints one line that names the replay path and exits 1', () => {
+test('with no key the server prints one line that names the replay steps and exits 1', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'derby-nokey-'));
   try {
     const env = { ...process.env, ENV_FILE: path.join(dir, 'none.env'), DATA_DIR: dir, HOST: '127.0.0.1', PORT: '0' };
@@ -27,6 +27,7 @@ test('with no key the server prints one line that names the replay path and exit
     const lines = r.stderr.trim().split('\n');
     assert.equal(lines.length, 1, r.stderr);
     assert.match(lines[0], /COINGECKO_API_KEY=replay-only/);
+    assert.match(lines[0], /cp docs\/races\/\*\.json data\/races\//);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

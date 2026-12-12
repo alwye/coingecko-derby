@@ -55,6 +55,6 @@ export const config = {
 
 export function assertConfig() {
   if (!config.apiKey) {
-    throw new Error(`COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key, or start with COINGECKO_API_KEY=${REPLAY_ONLY_KEY} to watch saved races (README, Run it).`);
+    throw new Error(`COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key, or watch the recorded races with no key: mkdir -p data/races && cp docs/races/*.json data/races/ && COINGECKO_API_KEY=${REPLAY_ONLY_KEY} npm start (README, Run it).`);
   }
 }

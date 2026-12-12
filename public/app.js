@@ -348,6 +348,9 @@ function renderRace() {
       ui.sub.textContent = 'The paddock opens in a few seconds.';
     } else if (replayLoading || !state) {
       ui.title.textContent = 'Loading';
+    } else if (state.noCallReason === 'replay-only') {
+      ui.title.textContent = 'No saved races on this server';
+      ui.sub.textContent = 'Copy docs/races/*.json into data/races/ and restart (README, Run it).';
     } else {
       ui.title.textContent = 'No races yet';
       ui.sub.textContent = 'Call the first race. It takes about five minutes from the call to the result.';
@@ -638,9 +641,11 @@ function renderStats(s) {
   ui.stats.append(el('p', 'fine', 'Small samples swing a lot. Every race is recorded and replayable, so the numbers can be checked.'));
 }
 
-function renderRecord(you) {
+function renderRecord(you, noCallReason) {
   if (!you?.races) {
-    ui.record.textContent = 'Pick a horse in the paddock to start your record against the Monkey.';
+    ui.record.textContent = noCallReason === 'replay-only'
+      ? 'This server shows replays only, so there are no picks to record.'
+      : 'Pick a horse in the paddock to start your record against the Monkey.';
     return;
   }
   const heats = you.deadHeat ? `, ${f.plural(you.deadHeat, 'dead heat')}` : '';
@@ -678,7 +683,7 @@ async function refreshPanels() {
     ]);
     renderStats(stats);
     renderHistory(races.races);
-    renderRecord(mine.you);
+    renderRecord(mine.you, mine.noCallReason);
   } catch {
     // Panels stay as they are; the next result retries.
   }
@@ -725,7 +730,7 @@ ui.call.addEventListener('click', async () => {
 async function boot() {
   try {
     const s = await getJson(`/api/state?guest=${GUEST}`);
-    renderRecord(s.you);
+    renderRecord(s.you, s.noCallReason);
     onState(s);
   } catch {
     localNotice = 'Could not reach the server.';

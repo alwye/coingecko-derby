@@ -50,7 +50,7 @@ mkdir -p data/races && cp docs/races/*.json data/races/
 COINGECKO_API_KEY=replay-only npm start   # open http://127.0.0.1:3000/race/20261206-053821-1646
 ```
 
-With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. With a real key, the same copy adds the four races to your stats.
+With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. If `data/races/` is empty, the page and the server log say to copy the races first. With a real key, the same copy adds the four races to your stats.
 
 With Docker (not yet tested on a host: the image has not been built yet). On its first start the container copies the four races in `docs/races/` into the empty volume:
 
