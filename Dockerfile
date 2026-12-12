@@ -4,8 +4,9 @@ WORKDIR /app
 # .dockerignore lets in only package.json, LICENSE, the entrypoint, src, public and docs/races.
 COPY . .
 # Build from this folder: from a parent folder, COPY . . would also take that folder's .env and data.
-# Stops the build if the context was not this folder, or an env file or data/ got past .dockerignore.
-RUN test -f src/server.js && test -f package.json && test -d docs/races && test -z "$(find . -name '.env*' -o -name '*.env' -o -path ./data)" || { echo 'Stopped: build from the derby folder, with no env file and no data/ in it.' >&2; exit 1; }
+# Stops the build if the context was not this folder, no recorded race got in, or an env file or
+# data/ got past .dockerignore.
+RUN test -f src/server.js && test -f package.json && ls docs/races/*.json >/dev/null 2>&1 && test -z "$(find . -name '.env*' -o -name '*.env' -o -path ./data)" || { echo 'Stopped: build from the derby folder, with the races in docs/races and no env file or data/ in it.' >&2; exit 1; }
 ENV HOST=0.0.0.0 PORT=3000 DATA_DIR=/data SEED_DIR=/app/docs/races
 VOLUME /data
 EXPOSE 3000
