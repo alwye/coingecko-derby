@@ -36,7 +36,7 @@ Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 52 tests, no key, no network
+npm test               # 62 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -124,7 +124,7 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
 
 ## Tests
 
-`npm test` runs 52 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, the page's next-step lines, replay-only mode, the refused-key and missing-key messages, the attribution wording, the visitor address behind a proxy and on Fly.io, and the Docker entrypoint's first-start copy of the recorded races. They need no key and no network.
+`npm test` runs 62 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, the page's next-step lines, replay-only mode, the refused-key and missing-key messages, the attribution wording, the visitor address behind a proxy and on Fly.io, the static files (types, gzip, caching, security headers, and the files that are never served), and the Docker entrypoint's first-start copy of the recorded races. They need no key and no network.
 
 ## Deploy
 
@@ -183,7 +183,8 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 - `src/solana.js` reads the finalized block for the Monkey.
 - `src/cg.js` is the Coingecko client: pacing, retries and the credit count.
 - `src/store.js` saves races and computes the stats.
-- `src/server.js` serves the page, the JSON API and server-sent events.
+- `src/server.js` serves the JSON API and server-sent events.
+- `src/static.js` serves the files in `public/` from memory, gzipped where that helps, with the security headers.
 - `public/` is the page: plain HTML, CSS and JavaScript, no build step.
 
 ## Licence
