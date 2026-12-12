@@ -101,7 +101,7 @@ Four races is a small sample. The stats panel updates after every race, and ever
 - The trade API runs behind too. Race `20261206-053821-1646` recorded a lag of about 5 seconds. In race `20261206-053115-47b1` it was about 110 seconds when the server stopped waiting (the wait was 90 seconds then; it is 3 minutes now), so all eight runners settled on feed prices and are marked so.
 - Token info gave no holder count and a creator holding of 0% for the 32 runners in these four races. Their cards read "Holders: not counted yet" and "Creator holds none", and the creator part of the form score was 0 for each of them.
 - Cards flag 8 or more trades per wallet in the last hour. 7 of the 32 runners in these four races had that flag. The one-sided-flow rule drops pools where one side outnumbers the other ten to one.
-- The one pick in these four races (#3 in race `20261206-042844-b376`) was a test click by the screenshot script. No one else played. It is the "1 pick" in the field and result screenshots and the only pick behind the crowd and player figures in the stats panel.
+- No one has picked a horse in these four races. A test click by the screenshot script (#3 in race `20261206-042844-b376`) was removed from that race's file on 12 Dec 2026. Places and prices are unchanged.
 - Ages are pool ages. A token can be older than its pool, for example after it moves from pump.fun to PumpSwap.
 - Picks are anonymous: a random id in the browser's local storage. No accounts, no wallets, no money. Nothing here is advice.
 - A race runs in one server process. Run one instance.
