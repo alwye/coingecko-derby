@@ -4,10 +4,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ApiError } from '../src/cg.js';
 import { failureNotice, KEY_REFUSED } from '../src/race.js';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = fileURLToPath(new URL('..', import.meta.url));
 
 test('a refused key says so; other failures ask to try again', () => {
   for (const status of [400, 401, 403]) assert.equal(failureNotice(new ApiError(status, '/x')), KEY_REFUSED);
