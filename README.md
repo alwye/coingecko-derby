@@ -27,6 +27,8 @@ Four of the six races run on 2026-12-06 are in `docs/races/`. The first two (04:
 
 Four races is a small sample. The stats panel updates after every race, and every race can be replayed and checked.
 
+Powered by [Coingecko API](https://www.coingecko.com/en/api/). The Monkey's picks come from Solana blocks.
+
 ## Run it
 
 Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on the Analyst plan or above. There are no npm dependencies and no build step.

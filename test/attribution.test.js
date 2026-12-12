@@ -14,7 +14,11 @@ test('Coingecko data is credited with the attribution guide wording and link', (
   }
   const html = read('public/index.html');
   const links = [...html.matchAll(/<a class="attrib" href="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
-  assert.ok(links.length >= 4);
+  assert.ok(links.length >= 3);
+  // Once per section: the guide asks not to repeat the credit inside one section.
+  for (const section of html.split('<section').slice(1)) {
+    assert.ok((section.match(/class="attrib"/g) || []).length <= 1, section.slice(0, 80));
+  }
   for (const [, href, text] of links) {
     assert.equal(href, 'https://www.coingecko.com/en/api/');
     assert.equal(text, 'Powered by Coingecko API');

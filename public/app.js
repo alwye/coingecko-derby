@@ -509,7 +509,9 @@ function renderResult() {
   if (!show) return;
   ui.result.replaceChildren();
   const head = el('div', 'panel-head');
-  head.append(el('h2', null, 'Official result'), link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'));
+  const src = el('span', 'src');
+  src.append(link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'), " · Monkey's block from Solana");
+  head.append(el('h2', null, 'Official result'), src);
   ui.result.append(head);
   ui.result.append(el('p', 'fine', 'Each price is a Solana trade, linked, unless marked feed price. For each end the server takes the last few trades before the bell or the finish and uses the one nearest their median price.'));
 
