@@ -6,9 +6,9 @@ Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
 Watch the recorded races with no key: copy `docs/races/*.json` into `data/races/`, then run `COINGECKO_API_KEY=replay-only npm start` (see [Run it](#run-it)).
 
-![A recorded race, replayed: COPYCAT #4 leads at +45.9% with 35 seconds to go](docs/race.png)
+![A recorded race, replayed: COPYCAT #4 leads at +46.1% with 35 seconds to go](docs/race.png)
 
-Race `20261206-042844-b376`, replayed at 4x from its saved prices. Positions are price changes since the bell.
+Race `20261206-042844-b376`, recorded on 6 Dec 2026 and replayed at 4x from its saved prices. Positions are price changes since the bell.
 
 ## Run it
 
