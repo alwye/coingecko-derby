@@ -14,7 +14,7 @@ New tokens can move tens of percent in a few minutes. Derby lets you watch that 
 
 Before the bell each runner has a form card built from Coingecko onchain data, and the Monkey picks a lane from a Solana block hash. Every race is saved, so over time the stats show whether reading the data beats the Monkey.
 
-Built for Long Tail (Coingecko API x Superteam), 6 to 7 Dec 2026.
+Built for Long Tail (Coingecko API x Superteam), 6 to 12 Dec 2026. The races in `docs/races/` were recorded on 6 Dec.
 
 ## What the recorded races show
 
@@ -36,7 +36,7 @@ Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 43 tests, no key, no network
+npm test               # 49 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -124,7 +124,7 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
 
 ## Tests
 
-`npm test` runs 43 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, replay-only mode, the refused-key and missing-key messages, the attribution wording, and the Docker entrypoint's first-start copy of the recorded races. They need no key and no network.
+`npm test` runs 49 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, replay-only mode, the refused-key and missing-key messages, the attribution wording, the visitor address behind a proxy and on Fly.io, and the Docker entrypoint's first-start copy of the recorded races. They need no key and no network.
 
 ## Deploy
 
@@ -147,6 +147,8 @@ fly deploy
 ```
 
 The second line reads the key without showing it and keeps it out of the shell history.
+
+To host the recorded races only, set `COINGECKO_API_KEY = 'replay-only'` under `[env]` in `fly.toml` and skip the secret. The server then starts no races and uses no credits.
 
 On a VPS, with the variables in `/etc/derby.env`:
 

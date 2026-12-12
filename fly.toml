@@ -8,6 +8,8 @@
 #   read -rs KEY && printf 'COINGECKO_API_KEY=%s\n' "$KEY" | fly secrets import && unset KEY
 # A keyed Solana RPC for the Monkey's block is set the same way, as SOLANA_RPC_URL. Without it the
 # public mainnet RPC is used.
+# To host the recorded races only, with no key and no credits used, add COINGECKO_API_KEY = 'replay-only'
+# under [env] and skip the secret.
 # A race runs in one process, so keep one machine. One volume gives one machine; don't scale up.
 
 app = 'derby-change-me'
