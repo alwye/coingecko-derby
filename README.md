@@ -1,6 +1,6 @@
 # Long Tail Derby
 
-Up to eight tokens from Solana pools opened in the last hour race for three minutes on their real prices. Before the bell you read each runner's form, built from onchain data, and pick one. The Monkey picks a lane from a Solana block hash. The official result is pinned to two Solana trades per runner, or to the price feed (marked so) when the trade API falls too far behind. Every finished race is saved, so over time the stats answer one question: does reading the data on a new token beat a monkey? No money involved.
+Up to eight new Solana tokens race for three minutes on their real prices. Pick one and see if reading the data beats a monkey. No money involved.
 
 Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
@@ -10,6 +10,23 @@ Watch the recorded races with no key: copy `docs/races/*.json` into `data/races/
 
 Race `20261206-042844-b376`, recorded on 6 Dec 2026 and replayed at 4x from its saved prices. Positions are price changes since the bell.
 
+New tokens can move tens of percent in a few minutes. Derby lets you watch that with nothing at stake.
+
+Before the bell each runner has a form card built from Coingecko onchain data, and the Monkey picks a lane from a Solana block hash. Every race is saved, so over time the stats show whether reading the data beats the Monkey.
+
+Built for Long Tail (Coingecko API x Superteam), 6 to 7 Dec 2026.
+
+## What the recorded races show
+
+Four of the six races run on 2026-12-06 are in `docs/races/`. The first two (04:00 and 04:16 UTC) were 60-second test races on an earlier build and are left out. Of the four kept, the first was a 90-second test race with a 15-second paddock; the other three ran the default 3 minutes. The figures below cover these four races and come from the app's own stats code.
+
+- The form favourite finished 7th, 6th, 7th and 4th. The Monkey's pick finished 2nd, 8th, 4th and 2nd. A random pick wins 1 race in 8.
+- 12 of the 32 runners ended higher than at the bell. 8 fell 20% or more, and 5 rose 20% or more.
+- Two runners lost more than 96% inside a race: TEST fell 96.9% in 3 minutes while its pool took at least 293 trades, and Jesus fell 96.6% in the 90-second race.
+- In race `20261206-042844-b376` the stream showed the winner at +49.2% at the line. Its trades settled it at +76.2%.
+
+Four races is a small sample. The stats panel updates after every race, and every race can be replayed and checked.
+
 ## Run it
 
 Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on the Analyst plan or above. There are no npm dependencies and no build step.
@@ -17,14 +34,14 @@ Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
+npm test               # 43 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
-npm test               # 43 tests, no key, no network
 ```
 
 Press **Call the next race**. The paddock opens a few seconds later, the bell goes after 60 seconds and the finish 3 minutes after that. The official result follows between 15 seconds and about 3 minutes after the finish, depending on how far behind the trade API is.
 
-**Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
+**Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. The free Long Tail Analyst key should work. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
 
 **To watch the four races in `docs/races/` without a paid key**, copy them into `data/races/` and start the server with a placeholder key. The server does not start without a value for the key, and a fresh clone has no `data/` folder yet:
 
@@ -90,17 +107,6 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
 ![The field of race 20261206-042844-b376, from its replay](docs/field.png)
 
 ![The official result of race 20261206-042844-b376, each price linked to its Solana trade](docs/result.png)
-
-## What the recorded races show
-
-Four of the six races run on 2026-12-06 are in `docs/races/`. The first two (04:00 and 04:16 UTC) were 60-second test races on an earlier build and are left out. Of the four kept, the first was a 90-second test race with a 15-second paddock; the other three ran the default 3 minutes. The figures below cover these four races and come from the app's own stats code.
-
-- The form favourite finished 7th, 6th, 7th and 4th. The Monkey's pick finished 2nd, 8th, 4th and 2nd. A random pick wins 1 race in 8.
-- 12 of the 32 runners ended higher than at the bell. 8 fell 20% or more, and 5 rose 20% or more.
-- Two runners lost more than 96% inside a race: TEST fell 96.9% in 3 minutes while its pool took at least 293 trades, and Jesus fell 96.6% in the 90-second race.
-- In race `20261206-042844-b376` the stream showed the winner at +49.2% at the line. Its trades settled it at +76.2%.
-
-Four races is a small sample. The stats panel updates after every race, and every race can be replayed and checked.
 
 ## Limits
 
