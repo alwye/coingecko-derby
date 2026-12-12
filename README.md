@@ -4,6 +4,8 @@ Eight tokens from Solana pools opened in the last hour race for three minutes on
 
 Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
+Watch the recorded races with no key: copy `docs/races/*.json` into `data/races/`, then run `COINGECKO_API_KEY=replay-only npm start` (see [Run it](#run-it)).
+
 ![A recorded race, replayed: COPYCAT #4 leads at +45.9% with 35 seconds to go](docs/race.png)
 
 Race `20261206-042844-b376`, replayed at 4x from its saved prices. Positions are price changes since the bell.
@@ -17,7 +19,7 @@ git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
-npm test               # 36 tests, no key, no network
+npm test               # 41 tests, no key, no network
 ```
 
 Press **Call the next race**. The paddock opens a few seconds later, the bell goes after 60 seconds and the finish 3 minutes after that. The official result follows between 15 seconds and about 3 minutes after the finish, depending on how far behind the trade API is.
@@ -28,7 +30,7 @@ Press **Call the next race**. The paddock opens a few seconds later, the bell go
 
 ```sh
 mkdir -p data/races && cp docs/races/*.json data/races/
-COINGECKO_API_KEY=replay-only npm start   # open http://127.0.0.1:3000/race/20261206-042844-b376
+COINGECKO_API_KEY=replay-only npm start   # open http://127.0.0.1:3000/race/20261206-053821-1646
 ```
 
 With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. With a real key, the same copy adds the four races to your stats.
@@ -42,7 +44,7 @@ docker run --env-file .env -p 3000:3000 -v derby-data:/data long-tail-derby
 
 ## How Coingecko API is used
 
-Every call goes from the server, with the key only in the `x-cg-pro-api-key` header. A REST call costs 1 credit, errors included, and a stream message costs 0.1.
+Every call goes from the server, with the key only in the `x-cg-pro-api-key` header. A successful REST call costs 1 credit. Failed calls cost none but count toward the per-minute limit. The server counts every attempt, so its count can run a little high. A stream message costs 0.1.
 
 | Endpoint | Used for | Per race | Per day at the 60-race cap |
 | --- | --- | --- | --- |
@@ -53,14 +55,14 @@ Every call goes from the server, with the key only in the `x-cg-pro-api-key` hea
 | `GET /onchain/simple/networks/solana/token_price/{mints}` | Bell price for a runner the stream has not priced yet; every 3 seconds if the stream fails | usually 0 or 1 | usually under 60 |
 | WebSocket `OnchainSimpleTokenPrice` | Live prices from the start of the paddock to the finish | 1,167 messages in the measured race | about 70,000 messages |
 
-Race `20261206-042844-b376` used 53 REST calls and 1,167 stream messages: 169.7 credits, which `GET /healthz` showed as 170 right after its result (2026-12-06, 04:33 UTC). At that rate the default cap of 60 races a day comes to just under 10,200 credits. No new race starts once the day's count passes `MAX_CREDITS_PER_DAY` (15,000). The Analyst plan has 500,000 credits a month and 500 calls a minute (pricing page, 2026-12-07), shared with anything else on the key, so lower `MAX_RACES_PER_DAY` to fit. The client spaces calls at least 130 ms apart, about 460 a minute at most.
+Measured on 6 Dec 2026 at 04:33 UTC: race `20261206-042844-b376` used 53 REST calls and 1,167 stream messages, 169.7 credits, which `GET /healthz` showed as 170 right after its result. At that rate the default cap of 60 races a day comes to just under 10,200 credits. No new race starts once the day's count passes `MAX_CREDITS_PER_DAY` (15,000). The Analyst plan has 500,000 credits a month and 500 calls a minute (pricing page, 2026-12-07), shared with anything else on the key, so lower `MAX_RACES_PER_DAY` to fit. The client spaces calls at least 130 ms apart, about 460 a minute at most.
 
 The key stays on the server. The page's requests go only to this server, apart from token images, which load from Coingecko and GeckoTerminal image hosts. Logs redact the key, and the client refuses redirects so the key header cannot follow one to another host. Races start only when someone calls one, one at a time. Each address can start 4 races an hour and play under at most 5 guest ids in a race, and POSTs from other sites are refused.
 
 ## How Solana is used
 
 - **The runners are Solana pools.** The field, the prices, the trades, the token details and the creator wallets all come from Solana through the Coingecko onchain API. All 32 runners of the four races in `docs/races/` traded on PumpSwap, 31 of them against SOL.
-- **The official result is two Solana trades per runner.** For each pool the server pins one trade before the bell and one before the finish, and links both on Solscan, so anyone can check the price. In those four races, 24 of 32 runners settled on trades. The other 8 were the whole field of one race in which the trade API fell about 110 seconds behind (see Limits).
+- **The official result is two Solana trades per runner.** For each pool the server pins one trade before the bell and one before the finish, and links both on Solscan, so anyone can check the price. In those four races, 24 of 32 runners settled on trades. The other 8 were the whole field of one race in which no pool's trades caught up in time (see Limits).
 - **The Monkey reads a finalized block.** Over Solana JSON-RPC the server calls `getSlot` with `commitment: "finalized"`, then `getBlock` for that slot without transactions or rewards. If the slot was skipped it tries up to four slots before it, all within 8 seconds: 2 to 6 RPC calls a race. The lane is the sha256 of the block hash as base58 text, first 8 hex digits read as a number, modulo the field size, plus one. The slot and hash are saved with the race and shown on the page with a Solscan link. If no block comes back in time, the server draws the lane itself and the page says the draw can't be checked.
 - **Creator wallets** come from token info and link to Solscan. Their record comes from wallet PnL.
 
@@ -75,9 +77,14 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
 ## How a race works
 
 1. **Field.** The server asks the megafilter for Solana pools opened in the last hour with at least $10k of liquidity and 100 trades in the hour, newest first, up to three pages. It leaves out pools with fewer than 20 buyers or 20 sellers in the hour, pools where one side outnumbers the other ten to one, liquidity over $20M and names on a blocklist. For a token with several pools it keeps the most liquid one. It ranks the rest by trades in the last 5 minutes, reads the last 300 trades of the top 14, and keeps the pools still trading: a trade in the last 2 minutes, and trades in at least 5 of the last 10 minutes or a page of at least 290 trades inside 10 minutes. Token info is read for the first 11. A token flagged NSFW, or whose details fail to load, gives its place to the next. The first eight run. If fewer than four qualify, there is no race and the page says so.
-2. **Paddock, 60 seconds.** Each runner gets a card: how long its pool had been open, liquidity, buyers and sellers in the last hour, the last 5 minutes of price, holders and the top-10 share, how much the creator still holds, and the creator wallet's record. Cards flag pools with 8 or more trades per wallet in the hour. A form score out of 10 picks the favourite: 40% the share of last-hour traders who bought, 30% the last 5 minutes of price, 30% whether the creator still holds. The Monkey's lane comes from a Solana block. You pick a horse; picks close at the bell.
+2. **Paddock, 60 seconds.** Each runner gets a card: how long its pool had been open, liquidity, buyers and sellers in the last hour, the last 5 minutes of price, holders and the top-10 share when token info gives them, how much the creator still holds, and the creator wallet's record. Cards flag pools with 8 or more trades per wallet in the hour. A form score out of 10 picks the favourite: 40% the share of last-hour traders who bought, 30% the last 5 minutes of price, 30% whether the creator still holds. The form score is Derby's own, worked out from Coingecko data. It is not a Coingecko figure, and it is not advice. In the four races recorded on 6 Dec 2026 the creator part was 0 for every runner (see Limits). The Monkey's lane comes from a Solana block. You pick a horse; picks close at the bell.
 3. **Race, 3 minutes.** Prices come from the Coingecko WebSocket stream. A runner the stream has not priced by the bell gets a price from the REST endpoint. A horse's position is its price change since the bell, updated every second. A caller announces lead changes and moves of 8 points or more in ten seconds.
-4. **Photo finish.** Stream prices can sit a few percent off the traded price, so the official result uses trades. For each pool the server takes up to nine trades from the 30 seconds before the bell and pins the one nearest their median price, then does the same before the finish. With no trade in those 30 seconds it pins the last trade before the moment. The trade API runs behind the chain, so the server reads each pool's trades again every 8 to 30 seconds, from 15 seconds after the moment until the pool catches up or 3 minutes after the finish. When the API is more than 20 seconds behind, the page says how far. A pool has caught up when its trades reach the moment; when two other pools' trades reach it and 20 seconds have passed; or a minute after the moment, when its silence is still normal for it (no longer than ten of its usual gaps between trades). A pool that never catches up settles on stream prices at both ends and is marked "feed price". The two sources are never mixed. A runner with neither gets no result and no place. A race needs results for at least half its field, or it is called off and not saved.
+4. **Photo finish.** Stream prices can sit a few percent off the traded price, so the official result uses trades.
+   - **Pinned trades.** For each pool the server takes up to nine trades from the 30 seconds before the bell. It pins the one nearest their median price. Then it does the same before the finish. With no trade in those 30 seconds, it pins the last trade before the moment.
+   - **Waiting for the API.** The trade API runs behind the chain. So the server reads each pool's trades again every 8 to 30 seconds. It starts 15 seconds after the moment. It stops when the pool catches up, or 3 minutes after the finish. When the API is more than 20 seconds behind, the page says how far.
+   - **Caught up.** A pool has caught up when its own trades reach the moment. It has also caught up when two other pools' trades reach the moment and 20 seconds have passed. Or, a minute after the moment, when its silence is still normal for it: no longer than ten of its usual gaps between trades.
+   - **Feed price.** A pool that never catches up settles on stream prices at both ends and is marked "feed price". The two sources are never mixed. A runner with neither gets no result and no place.
+   - **Called off.** A race needs results for at least half its field. Otherwise it is called off and not saved.
 5. **Result.** Placings with both pinned trades linked on Solscan, the trades and wallets in each pool during the race, your pick against the Monkey, the form favourite and the crowd's pick (the most-picked horse, if one has more picks than any other). The result shows for 40 seconds, then the next race can be called. Races are saved as JSON in `data/races/`, and `/race/<id>` replays one at 4x.
 
 ![The field in the paddock of race 20261206-042844-b376](docs/field.png)
@@ -98,8 +105,9 @@ Four races is a small sample. The stats panel updates after every race, and ever
 ## Limits
 
 - The stream runs a few seconds behind the chain, so live positions can differ from the official result, as with the +49.2% and +76.2% above.
-- The trade API runs behind too. Race `20261206-053821-1646` recorded a lag of about 5 seconds. In race `20261206-053115-47b1` it was about 110 seconds when the server stopped waiting (the wait was 90 seconds then; it is 3 minutes now), so all eight runners settled on feed prices and are marked so.
-- Token info gave no holder count and a creator holding of 0% for the 32 runners in these four races. Their cards read "Holders: not counted yet" and "Creator holds none", and the creator part of the form score was 0 for each of them.
+- The trade API runs behind too. Race `20261206-053821-1646` recorded a lag of about 5 seconds. In race `20261206-053115-47b1` no pool's trades caught up within the 90-second wait then (it is 3 minutes now), so all eight settled on feed prices and are marked so. On its result page their trade counts read "not available".
+- In race `20261206-042844-b376` the live prices of all eight runners did not change from 12 s to 70 s after the bell, so the horses held still in that stretch. The cause was not checked.
+- Token info gave no holder count and a creator holding of 0% for the 32 runners in these four races. Their cards have no holder line and read "Creator holds none", and the creator part of the form score was 0 for each of them.
 - Cards flag 8 or more trades per wallet in the last hour. 7 of the 32 runners in these four races had that flag. The one-sided-flow rule drops pools where one side outnumbers the other ten to one.
 - No one has picked a horse in these four races. A test click by the screenshot script (#3 in race `20261206-042844-b376`) was removed from that race's file on 12 Dec 2026. Places and prices are unchanged.
 - Ages are pool ages. A token can be older than its pool, for example after it moves from pump.fun to PumpSwap.
@@ -108,7 +116,7 @@ Four races is a small sample. The stats panel updates after every race, and ever
 
 ## Tests
 
-`npm test` runs 36 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, and number formatting. They need no key and no network.
+`npm test` runs 41 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, replay-only mode, the refused-key and missing-key messages, and the attribution wording. They need no key and no network.
 
 ## Deploy
 

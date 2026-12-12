@@ -35,7 +35,7 @@ export const config = {
   fieldSize: num('FIELD_SIZE', 8),
   minField: num('MIN_FIELD', 4),
 
-  // Credit guards. One race costs about 170 to 250 credits (see README).
+  // Credit guards. The measured race used about 170 credits (see README).
   maxRacesPerDay: num('MAX_RACES_PER_DAY', 60),
   maxCallsPerIpPerHour: num('MAX_CALLS_PER_IP_PER_HOUR', 4),
   // No new races once today's credit use passes this.

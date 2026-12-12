@@ -4,7 +4,8 @@ import { config } from './config.js';
 import { sleep, utcDay } from './util.js';
 
 // Coingecko REST client. The key travels only in the request header.
-// Every call costs one credit, errors included, so calls are paced and counted.
+// A successful call costs one credit. Failed calls cost none but count toward the per-minute
+// limit. Calls are paced, and every attempt is counted, so the count can run a little high.
 
 const MAX_IN_FLIGHT = 4;
 const MIN_GAP_MS = 130; // about 460 calls a minute at most; the plan allows 500
