@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Long Tail Derby</title>
-  <meta name="description" content="Eight tokens from new Solana pools race for three minutes. Pick one and try to beat the Monkey. No money involved.">
+  <meta name="description" content="Up to eight tokens from new Solana pools race for three minutes. Pick one and try to beat the Monkey. No money involved.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -12,7 +12,7 @@
   <header class="top">
     <div class="brand">
       <h1>Long Tail Derby</h1>
-      <p class="tagline">Eight tokens from Solana pools opened in the last hour race for three minutes. Pick one. Try to beat the Monkey. No money involved.</p>
+      <p class="tagline">Up to eight tokens from Solana pools opened in the last hour race for three minutes on their real prices. Pick one. Try to beat the Monkey. No money involved.</p>
     </div>
     <div class="top-side">
       <span id="status" class="pill">Loading</span>
@@ -55,6 +55,7 @@
           <h2>Does the form guide beat the Monkey?</h2>
           <a class="attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by Coingecko API</a>
         </div>
+        <p class="fine">Derby's own tally of the recorded races, worked out from Coingecko data. The Monkey's picks come from Solana blocks.</p>
         <div id="stats"></div>
         <p id="record" class="record"></p>
       </div>
@@ -72,9 +73,10 @@
       <ul>
         <li><b>The field.</b> Solana pools opened in the last hour with at least $10k of liquidity, and in the last hour 100 trades by at least 20 buyers and 20 sellers. Each needs a trade in the last 2 minutes and trades in 5 of the last 10 minutes (or 290 trades inside 10 minutes). Pools where one side outnumbers the other ten to one are left out.</li>
         <li><b>Live positions.</b> Price change since the bell, from the Coingecko price stream. The horse in front has gained the most.</li>
-        <li><b>Official result.</b> After the finish the server reads each pool's trades on Solana and compares a trade just before the bell with one just before the finish. Both are linked. If either trade can't be read in time, both ends use the price feed and the result says feed price. A race needs results for at least half the field, or it doesn't count.</li>
-        <li><b>The form guide.</b> A score out of 10: 40% the share of last-hour traders who bought, 30% the last five minutes of price, 30% whether the creator still holds. The top score is the form favourite.</li>
-        <li><b>The Monkey.</b> Picks a lane from a finalized Solana block: the sha256 of the block hash as base58 text, first 8 hex digits read as a number, modulo the field size, plus one. If no block can be read in time, the server draws instead and the page says so.</li>
+        <li><b>Official result.</b> After the finish the server reads each pool's trades on Solana and compares a trade just before the bell with one just before the finish. Both are linked. If the trades don't come through the API in time, both ends use Coingecko's price feed instead and the result says feed price. A race needs results for at least half the field, or it doesn't count.</li>
+        <li><b>Reading a card.</b> Liquidity is the money in the pool for trading: the less there is, the more one trade moves the price. Many trades per wallet often means bots trading with themselves. What the creator's wallet made or lost counts only the tokens it has sold.</li>
+        <li><b>The form guide.</b> A score out of 10: 40% the share of last-hour traders who bought, 30% the last five minutes of price, 30% whether the creator still holds. The top score is the form favourite. The form score is Derby's own, worked out from Coingecko data. It is not a Coingecko figure, and it is not advice. In the races recorded on 6 Dec 2026 the creator part was 0 for every runner.</li>
+        <li><b>The Monkey.</b> Picks a lane from the hash of a recent Solana block, so anyone can check the draw. The exact recipe is in the README. If no block can be read in time, the server draws instead and the page says so.</li>
         <li><b>No money.</b> No wallets, no payments, and nothing here is advice. The pools are under an hour old, and their prices can move tens of percent in three minutes.</li>
       </ul>
     </section>

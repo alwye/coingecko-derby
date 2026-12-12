@@ -66,7 +66,8 @@ let followLive = !pinnedReplay;
 const serverNow = () => Date.now() + offset;
 const raceLength = (race) => (race.bellAt && race.finishAt ? race.finishAt - race.bellAt : race.settings.raceSeconds * 1000);
 const runnerAt = (race, lane) => race.runners.find((r) => r.lane === lane);
-const label = (r) => `${r.symbol} (#${r.lane})`;
+// Same-name runners are common, so the caller adds the first 4 characters of the token address.
+const label = (r) => `${r.symbol} ${f.tag(r.mint)} (#${r.lane})`;
 
 async function getJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
@@ -371,7 +372,11 @@ function renderRace() {
     }[phase] || '';
   } else {
     ui.title.textContent = `Replay: race of ${f.dayUtc(race.bellAt)} ${f.timeUtc(race.bellAt)}`;
-    ui.sub.textContent = `A recorded race at ${REPLAY_SPEED}x speed, with prices as they were then.`;
+    const next = {
+      'replay-only': 'This server has no API key, so it shows replays only.',
+      'daily-cap': 'No more live races today.',
+    }[state?.noCallReason] || `Press Call the next race to start a live one; you pick in the ${state?.settings?.paddockSeconds ?? 60} seconds before the bell.`;
+    ui.sub.textContent = `A recorded race, at ${REPLAY_SPEED}x speed. ${next}`;
   }
   track.setGallop((live && phase === 'running') || (view.kind === 'replay' && !view.done));
   track.setMarks({ favourite: race.favouriteLane, monkey: race.monkey.lane, you: yourPick(race) });
@@ -379,17 +384,23 @@ function renderRace() {
   renderResult();
 }
 
+// Realised PnL in plain words: profit or loss on what the wallet has sold.
+function soldFor(usd) {
+  if (usd >= 0.5) return `made ${f.usd(usd)} on what it sold`;
+  if (usd <= -0.5) return `lost ${f.usd(-usd)} on what it sold`;
+  return 'broke even on what it sold';
+}
+
 function cardLines(r) {
   const lines = [];
   lines.push([`Pool opened ${f.plural(r.ageMinAtCall, 'minute')} before the call${r.launchpad ? `, token launched on ${r.launchpad}` : ''}`]);
-  lines.push([`${f.usd(r.reserveUsd)} of liquidity in the pool`]);
+  lines.push([`${f.usd(r.reserveUsd)} in the pool for trading`]);
   lines.push([`Last hour: ${r.h1.buyers.toLocaleString()} wallets bought, ${r.h1.sellers.toLocaleString()} sold`]);
   const wallets = r.h1.buyers + r.h1.sellers;
   const perWallet = wallets ? (r.h1.buys + r.h1.sells) / wallets : 0;
   if (perWallet >= 8) lines.push([`${perWallet.toFixed(0)} trades per wallet in the last hour`, 'warn']);
   if (r.changeM5 !== null) lines.push([`Last 5 minutes: ${f.pct(r.changeM5, 0)}`]);
   if (r.holders) lines.push([`${r.holders.toLocaleString()} holders${r.top10Pct !== null ? `, top 10 own ${r.top10Pct.toFixed(0)}%` : ''}`]);
-  else lines.push(['Holders: not counted yet']);
   const c = r.creator;
   if (!c) lines.push(['Creator unknown']);
   else {
@@ -397,7 +408,7 @@ function cardLines(r) {
     else if (c.holdPct > 0) lines.push([`Creator still holds ${c.holdPct.toFixed(1)}%`]);
     else lines.push(['Creator holds none']);
     const rec = c.record;
-    if (rec?.tokensTraded > 1) lines.push([`Creator's wallet has traded ${rec.tokensTraded.toLocaleString()} tokens and realised ${f.signedUsd(rec.realisedUsd)}`]);
+    if (rec?.tokensTraded > 1) lines.push([`Creator's wallet has traded ${rec.tokensTraded.toLocaleString()} tokens and ${soldFor(rec.realisedUsd)}`]);
     else if (rec) lines.push(["Creator's wallet has no other trading history"]);
   }
   return lines;
@@ -474,11 +485,15 @@ function renderCards() {
   }
 }
 
+// No trade between the bell and the finish: both ends pinned the same trade.
+const sameTrade = (x) => !!x.start?.tx && x.start.tx === x.finish?.tx;
+
 // Trades in the pool during the race. On a feed-price result the trade pages never caught up
 // with the finish, so the counts would be short; races saved before 12 Dec 2026 still mark them complete.
 function activityLine(x) {
   const a = x.activity;
   if (x.start?.source === 'feed') return 'Trades during the race: not available, the trade API was behind';
+  if (sameTrade(x)) return 'No trades during the race';
   if (!a) return '';
   return `${a.complete ? '' : 'at least '}${f.plural(a.trades, 'trade')} by ${f.plural(a.wallets, 'wallet')} during the race; bought ${f.usd(a.buyUsd)}, sold ${f.usd(a.sellUsd)}`;
 }
@@ -493,7 +508,7 @@ function renderResult() {
   const head = el('div', 'panel-head');
   head.append(el('h2', null, 'Official result'), link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'));
   ui.result.append(head);
-  ui.result.append(el('p', 'fine', 'Prices are Solana trades unless marked feed price: of the last few trades before the bell, the one nearest their median, and the same before the finish. Trades from the Coingecko API.'));
+  ui.result.append(el('p', 'fine', 'Each price is a Solana trade, linked, unless marked feed price. For each end the server takes the last few trades before the bell or the finish and uses the one nearest their median price.'));
 
   const ol = el('ol', 'placings');
   const rows = [...res.runners].sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || a.lane - b.lane);
@@ -508,6 +523,7 @@ function renderResult() {
     li.append(p);
     const tx = el('span', 'tx');
     if (x.pct === null) tx.append(el('span', null, 'no price'));
+    else if (sameTrade(x)) tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'last trade'));
     else if (x.start?.tx && x.finish?.tx) {
       tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'start trade'), link(`${SOLSCAN}/tx/${x.finish.tx}`, 'finish trade'));
     } else tx.append(el('span', null, 'feed price'));
@@ -644,7 +660,10 @@ function renderHistory(list) {
     a.append(el('span', 'when', f.timeUtc(x.bellAt).replace(' UTC', '')));
     const w = x.winners?.length ? x.winners : x.winner ? [x.winner] : [];
     a.append(el('span', null, w.length > 1 ? `Dead heat: ${w.map((y) => y.symbol).join(', ')}` : w.length ? `${w[0].symbol} won, ${f.pct(w[0].pct, 0)}` : 'No winner'));
-    a.append(el('span', 'meta', `form ${f.ordinal(x.favourite.place)} · Monkey ${f.ordinal(x.monkey.place)}`));
+    // Races shorter than the 3-minute default were test races (one so far: 90 s on 6 Dec 2026).
+    const secs = Math.round((x.finishAt - x.bellAt) / 1000);
+    const test = secs < 180 ? `test race, ${secs} s · ` : '';
+    a.append(el('span', 'meta', `${test}form ${f.ordinal(x.favourite.place)} · Monkey ${f.ordinal(x.monkey.place)}`));
     li.append(a);
     ui.history.append(li);
   }
