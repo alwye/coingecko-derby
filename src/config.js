@@ -12,8 +12,13 @@ function num(name, fallback) {
   return n;
 }
 
+// The README's placeholder key. With it the server shows saved races and starts no new ones,
+// so it makes no API calls.
+export const REPLAY_ONLY_KEY = 'replay-only';
+
 export const config = {
   apiKey: process.env.COINGECKO_API_KEY || '',
+  replayOnly: process.env.COINGECKO_API_KEY === REPLAY_ONLY_KEY,
   apiBase: process.env.COINGECKO_API_BASE || 'https://pro-api.coingecko.com/api/v3',
   streamUrl: process.env.COINGECKO_STREAM_URL || 'wss://stream.coingecko.com/v1',
   solanaRpc: process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
@@ -50,6 +55,6 @@ export const config = {
 
 export function assertConfig() {
   if (!config.apiKey) {
-    throw new Error('COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key.');
+    throw new Error(`COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key, or start with COINGECKO_API_KEY=${REPLAY_ONLY_KEY} to watch saved races (README, Run it).`);
   }
 }

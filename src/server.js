@@ -10,7 +10,12 @@ import { Store, isRaceId } from './store.js';
 import { RaceEngine, UserError } from './race.js';
 import { sha256Hex } from './util.js';
 
-assertConfig();
+try {
+  assertConfig();
+} catch (e) {
+  process.stderr.write(`${e.message}\n`);
+  process.exit(1);
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(root, 'public');
@@ -286,6 +291,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(config.port, config.host, () => {
   log.info(`Long Tail Derby on http://${config.host}:${config.port}`);
+  if (config.replayOnly) log.info('Replays only: no API key, so no new races and no API calls.');
   engine.startAuto();
 });
 

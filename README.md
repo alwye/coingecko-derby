@@ -22,7 +22,7 @@ npm test               # 36 tests, no key, no network
 
 Press **Call the next race**. The paddock opens a few seconds later, the bell goes after 60 seconds and the finish 3 minutes after that. The official result follows between 15 seconds and about 3 minutes after the finish, depending on how far behind the trade API is.
 
-**Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. With a key that cannot reach these endpoints, the race is called off and the page says a data request failed. (Plan details from docs.coingecko.com, checked 2026-12-07.)
+**Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
 
 **To watch the four races in `docs/races/` without a paid key**, copy them into `data/races/` and start the server with a placeholder key. The server does not start without a value for the key, and a fresh clone has no `data/` folder yet:
 
@@ -31,7 +31,7 @@ mkdir -p data/races && cp docs/races/*.json data/races/
 COINGECKO_API_KEY=replay-only npm start   # open http://127.0.0.1:3000/race/20261206-042844-b376
 ```
 
-Replays, the stats panel and the race list work with that value. Calling a new race does not: the race is called off and the page says a data request failed. With a real key, the same copy adds the four races to your stats.
+With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. With a real key, the same copy adds the four races to your stats.
 
 With Docker:
 

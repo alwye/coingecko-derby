@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { config } from './config.js';
 import { log } from './log.js';
-import { api, usageToday } from './cg.js';
+import { api, usageToday, ApiError } from './cg.js';
 import { PriceStream } from './stream.js';
 import { selectField, favouriteLane } from './field.js';
 import { finalizedBlock, monkeyLane } from './solana.js';
@@ -9,6 +9,14 @@ import { parseTrades, settleRunner, placings, tapeSettles, apiCaughtUp, caughtUp
 import { mapLimit, newRaceId, sleep } from './util.js';
 
 export class UserError extends Error {}
+
+export const KEY_REFUSED = 'The Coingecko key was refused. New races need a paid key (Analyst plan or above). Replays still work.';
+const CALLED_OFF = 'The race was called off because a data request failed. Try again in a minute.';
+
+// What the page says when a race fails before it starts. A refused key will not work on a retry.
+export function failureNotice(e) {
+  return e instanceof ApiError && [400, 401, 403].includes(e.status) ? KEY_REFUSED : CALLED_OFF;
+}
 
 const MAX_PICKS_PER_RACE = 2000;
 const NOTICE_MS = 3 * 60_000;
@@ -97,17 +105,24 @@ export class RaceEngine extends EventEmitter {
   }
 
   canCall() {
-    return this.phase === 'idle' && this.underCaps();
+    return !config.replayOnly && this.phase === 'idle' && this.underCaps();
+  }
+
+  // Why no race can be called even when the track is free.
+  noCallReason() {
+    if (config.replayOnly) return 'replay-only';
+    return this.underCaps() ? null : 'daily-cap';
   }
 
   call(source) {
+    if (config.replayOnly) throw new UserError('This server has no API key, so it shows replays only.');
     if (this.phase !== 'idle') throw new UserError('A race is already on.');
     if (!this.underCaps()) throw new UserError('That was the last race for today. Replays are below.');
     this.notice = null;
     this.setPhase('gathering');
     this.run(source).catch((e) => {
       log.error('race failed', e);
-      this.abort('The race was called off because a data request failed. Try again in a minute.');
+      this.abort(failureNotice(e));
     });
   }
 
@@ -360,6 +375,7 @@ export class RaceEngine extends EventEmitter {
       phase: this.phase,
       notice: this.notice && Date.now() - this.noticeAt < NOTICE_MS ? this.notice : null,
       canCall: this.canCall(),
+      noCallReason: this.noCallReason(),
       racesToday: this.store.startedToday(),
       maxRacesPerDay: config.maxRacesPerDay,
       settings: { raceSeconds: config.raceSeconds, paddockSeconds: config.paddockSeconds },

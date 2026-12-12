@@ -323,7 +323,9 @@ function renderRace() {
     ui.call.hidden = false;
     ui.call.disabled = !state.canCall;
     ui.call.dataset.action = 'call';
-    ui.call.textContent = state.canCall ? 'Call the next race' : 'No more races today';
+    ui.call.textContent = state.canCall ? 'Call the next race'
+      : state.noCallReason === 'replay-only' ? 'Replays only: no API key on this server'
+      : 'No more races today';
   } else {
     ui.call.hidden = true;
   }
