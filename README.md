@@ -133,10 +133,10 @@ The app runs as one container with one volume.
 1. Build the image from the `Dockerfile` (Node 22 Alpine, no dependencies). It listens on `0.0.0.0:3000` and keeps its data in `/data`.
 2. Put `COINGECKO_API_KEY` in the host's secret store, never in the image. Set `SOLANA_RPC_URL` to your RPC provider.
 3. Mount a volume at `/data`. Races and the day's usage live there, so the daily caps survive a restart. The container starts as root. Its entrypoint copies the races in `docs/races/` into `/data/races` if that folder has no race yet, hands `/data` to the `node` user (uid 1000), then runs the server as `node`. To start with no races, set `SEED_DIR` to a folder that does not exist.
-4. Behind one reverse proxy, set `TRUST_PROXY=1` so the per-address limits see the visitor's address. The live page uses server-sent events at `/api/events`: turn off response buffering for that path (the server sends `X-Accel-Buffering: no`, which nginx follows).
+4. Behind one reverse proxy, set `TRUST_PROXY=1` so the per-address limits see the visitor's address. On Fly.io leave it unset: there the server reads the visitor's address from the `Fly-Client-IP` header. The live page uses server-sent events at `/api/events`: turn off response buffering for that path (the server sends `X-Accel-Buffering: no`, which nginx follows).
 5. Run one instance, and use `GET /healthz` as the health check. It also shows the day's calls, stream messages and credits.
 
-On Fly.io, `fly.toml` sets one machine, a 1 GB `derby_data` volume at `/data`, `TRUST_PROXY=1`, caps of 25 races and 4,500 credits a day, and `/healthz` as the check. Put your app name and region in it, then:
+On Fly.io, `fly.toml` sets one machine, a 1 GB `derby_data` volume at `/data`, caps of 25 races and 4,500 credits a day, and `/healthz` as the check. The per-address limits use Fly's `Fly-Client-IP` header. Put your app name and region in it, then:
 
 ```sh
 fly volumes create derby_data --size 1 --region <region>
@@ -167,7 +167,7 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 | `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | For the Monkey's block |
 | `MAX_RACES_PER_DAY`, `MAX_CREDITS_PER_DAY` | `60`, `15000` | Per UTC day |
 | `AUTO_RACE_MINUTES` | `0` | 0 means races start only when called |
-| `TRUST_PROXY` | | `1` behind one reverse proxy |
+| `TRUST_PROXY` | | `1` behind one reverse proxy; unset on Fly.io |
 | `ENV_FILE` | `.env` | Set in the environment to read another file |
 
 ## Code

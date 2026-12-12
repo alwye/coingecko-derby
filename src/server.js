@@ -1,5 +1,4 @@
 import http from 'node:http';
-import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +7,7 @@ import { log } from './log.js';
 import { usageToday, keepUsage } from './cg.js';
 import { Store, isRaceId } from './store.js';
 import { RaceEngine, UserError } from './race.js';
-import { sha256Hex } from './util.js';
+import { sha256Hex, clientIp } from './util.js';
 
 try {
   assertConfig();
@@ -54,28 +53,6 @@ const TYPES = {
 function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY });
   res.end(JSON.stringify(body));
-}
-
-// IPv6 visitors usually hold a whole /64, so limits count the /64.
-function v6Prefix(ip) {
-  const [head, tail = ''] = ip.split('%')[0].split('::');
-  const h = head ? head.split(':') : [];
-  const t = tail ? tail.split(':') : [];
-  const groups = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
-  return `${groups.slice(0, 4).map((g) => g.toLowerCase()).join(':')}::/64`;
-}
-
-// Behind a proxy (TRUST_PROXY=1) the visitor is the rightmost X-Forwarded-For entry:
-// the one the proxy added. Entries to its left come from the client and can be anything.
-function clientIp(req) {
-  let ip = req.socket.remoteAddress || 'unknown';
-  if (process.env.TRUST_PROXY === '1') {
-    const fwd = String(req.headers['x-forwarded-for'] || '').split(',');
-    const last = fwd[fwd.length - 1].trim();
-    if (net.isIP(last)) ip = last;
-  }
-  ip = ip.replace(/^::ffff:/, '');
-  return net.isIPv6(ip) ? v6Prefix(ip) : ip;
 }
 
 const hits = new Map();
