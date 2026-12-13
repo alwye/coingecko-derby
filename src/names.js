@@ -21,6 +21,12 @@ const LOOKALIKE = {
 };
 const LOOKALIKE_RE = new RegExp(`[${Object.keys(LOOKALIKE).join('')}]`, 'g');
 
+// Some token names come from the API HTML-escaped ('Alice &amp; Bob'). The page shows names as
+// plain text, so the common entities are decoded once, in one pass: '&amp;lt;' becomes '&lt;'.
+// public/format.js has the same rule for races saved before this.
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'" };
+export const unescapeHtml = (text) => String(text ?? '').replace(/&(amp|lt|gt|quot|#39|#x27);/gi, (_, e) => ENTITIES[e.toLowerCase()]);
+
 // Invisible and direction-changing characters. They hide words from the check and
 // scramble the text around them on the page.
 export const stripInvisible = (text) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '');

@@ -79,6 +79,11 @@ test('candidateFromPool reads megafilter rows', () => {
   assert.equal(c.reserveUsd, 14333.7);
   assert.equal(c.changeM5, -3.21);
   assert.equal(c.h1.sellers, 49);
+  // Names sent HTML-escaped are saved as plain text.
+  included.set('solana_G8Jp9yeY35yvepSsoY8WtgSiHCmETmWX9GuwvC9Xpump', { symbol: 'A&amp;B', name: 'Alice &amp; Bob &#39;24' });
+  const e = candidateFromPool(pool, included);
+  assert.equal(e.symbol, 'A&B');
+  assert.equal(e.name, "Alice & Bob '24");
 });
 
 test('name filter catches slurs and sexual names, not ordinary words', () => {

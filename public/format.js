@@ -31,6 +31,22 @@ export function pct(n, digits = 1) {
   return `${n > 0 ? '+' : '−'}${text}%`;
 }
 
+// Some token names come from the API HTML-escaped ('Alice &amp; Bob'), and saved races keep
+// them so. The page sets names as text, so it decodes the common entities once,
+// in one pass: '&amp;lt;' becomes '&lt;'. src/names.js has the same rule for new races.
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'" };
+export const unescapeHtml = (text) => (typeof text === 'string'
+  ? text.replace(/&(amp|lt|gt|quot|#39|#x27);/gi, (_, e) => ENTITIES[e.toLowerCase()])
+  : text);
+
+// Decodes the names of a race's runners in place, once, as the race arrives. Returns the race.
+export function plainNames(race) {
+  for (const r of race?.runners || []) {
+    for (const k of ['symbol', 'name', 'quoteSymbol']) if (typeof r[k] === 'string') r[k] = unescapeHtml(r[k]);
+  }
+  return race;
+}
+
 export const tag = (mint) => (mint ? mint.slice(0, 4) : '');
 export const short = (addr, n = 4) => (addr ? `${addr.slice(0, n)}…${addr.slice(-n)}` : '');
 

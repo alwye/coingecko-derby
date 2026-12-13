@@ -1,7 +1,7 @@
 import { config } from './config.js';
 import { api, isAddress } from './cg.js';
 import { log } from './log.js';
-import { isOffensive, stripInvisible } from './names.js';
+import { isOffensive, stripInvisible, unescapeHtml } from './names.js';
 import { parseTrades, liveness } from './settle.js';
 import { clamp, mapLimit, toNum } from './util.js';
 
@@ -30,10 +30,10 @@ export function candidateFromPool(pool, included) {
   return {
     pool: a.address,
     mint: baseId.replace(/^solana_/, ''),
-    symbol: stripInvisible(base.symbol || poolBase || '?').trim().slice(0, 24) || '?',
-    name: stripInvisible(base.name || '').trim().slice(0, 60),
+    symbol: stripInvisible(unescapeHtml(base.symbol || poolBase || '?')).trim().slice(0, 24) || '?',
+    name: stripInvisible(unescapeHtml(base.name || '')).trim().slice(0, 60),
     image: safeImage(base.image_url),
-    quoteSymbol: stripInvisible(quote.symbol || poolQuote || '').trim().slice(0, 16),
+    quoteSymbol: stripInvisible(unescapeHtml(quote.symbol || poolQuote || '')).trim().slice(0, 16),
     dex: rel.dex?.data?.id || '',
     createdAt: Date.parse(a.pool_created_at),
     reserveUsd: toNum(a.reserve_in_usd),

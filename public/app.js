@@ -275,7 +275,7 @@ async function startReplay(id) {
   replayLoading = true;
   let race = null;
   try {
-    race = await getJson(id ? `/api/races/${id}` : '/api/races/latest');
+    race = f.plainNames(await getJson(id ? `/api/races/${id}` : '/api/races/latest'));
   } catch (e) {
     if (e.status === 404 && id) missingReplay = true;
     replayRetryAt = Date.now() + 30_000;
@@ -405,6 +405,7 @@ function runIntro() {
 // ---- state from the server
 
 function onState(s) {
+  f.plainNames(s.race);
   const prevPhase = state?.phase;
   state = s;
   offset = s.now - Date.now();
@@ -1262,7 +1263,7 @@ function renderHistory(list) {
     a.append(el('span', 'when', f.timeUtc(x.bellAt).replace(' UTC', '')));
     const w = x.winners?.length ? x.winners : x.winner ? [x.winner] : [];
     // Fields often hold two tokens with the same symbol, so the lane goes with it.
-    const who = (y) => `${y.symbol} (#${y.lane})`;
+    const who = (y) => `${f.unescapeHtml(y.symbol)} (#${y.lane})`;
     a.append(el('span', null, w.length > 1 ? `Dead heat: ${w.map(who).join(', ')}` : w.length ? `${who(w[0])} won, ${f.pct(w[0].pct, 0)}` : 'No winner'));
     const test = f.testRaceNote(Math.round((x.finishAt - x.bellAt) / 1000), state?.settings?.raceSeconds);
     a.append(el('span', 'meta', `${test}form ${f.ordinal(x.favourite.place)} · Monkey ${f.ordinal(x.monkey.place)}`));

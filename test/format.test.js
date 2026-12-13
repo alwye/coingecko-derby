@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pct, usd, signedUsd, ordinal, clock, soldFor, dayLabel, replayNextStep, noRaceText, noRecordText, testRaceNote } from '../public/format.js';
+import fs from 'node:fs';
+import { unescapeHtml as serverUnescape } from '../src/names.js';
+import { pct, usd, signedUsd, ordinal, clock, soldFor, dayLabel, unescapeHtml, plainNames, replayNextStep, noRaceText, noRecordText, testRaceNote } from '../public/format.js';
 
 test('percentages never show a signed zero', () => {
   assert.equal(pct(-0.04, 0), '0%');
@@ -24,6 +26,31 @@ test('ordinals and clock', () => {
   assert.equal(clock(180_000), '3:00');
   assert.equal(clock(59_001), '1:00');
   assert.equal(clock(-5), '0:00');
+});
+
+test('escaped token names are decoded once, the same on the page and on the server', () => {
+  const cases = [
+    ['Alice &amp; Bob', 'Alice & Bob'],
+    ['&lt;b&gt; &quot;hi&quot; it&#39;s it&#x27;s &AMP;', '<b> "hi" it\'s it\'s &'],
+    ['&amp;lt; stays escaped once', '&lt; stays escaped once'],
+    ['&nbsp; &#60; &copy; untouched', '&nbsp; &#60; &copy; untouched'],
+    ['PEPE', 'PEPE'],
+    ['', ''],
+  ];
+  for (const [raw, plain] of cases) {
+    assert.equal(unescapeHtml(raw), plain);
+    assert.equal(serverUnescape(raw), plain);
+  }
+  // Two saved races have lane names sent escaped by the API.
+  const read = (id) => JSON.parse(fs.readFileSync(new URL(`../docs/races/${id}.json`, import.meta.url), 'utf8'));
+  for (const [id, lane] of [['20261213-101900-6081', 5], ['20261213-085900-e77c', 8]]) {
+    const race = read(id);
+    assert.equal(race.runners.find((r) => r.lane === lane).name, 'Alice &amp; Bob');
+    assert.equal(plainNames(race), race);
+    assert.equal(race.runners.find((r) => r.lane === lane).name, 'Alice & Bob');
+    assert.equal(race.runners.find((r) => r.lane === lane).symbol, 'QCAT');
+  }
+  assert.equal(plainNames(null), null);
 });
 
 test('the date rows in Recent races give the UTC day', () => {
