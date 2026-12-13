@@ -151,6 +151,8 @@ export class Track {
 
   buildBoard() {
     this.tower.style.setProperty('--n', this.runners.length);
+    // A new field replaces the old rows; they would otherwise stay under the new ones.
+    this.tower.replaceChildren();
     this.rows = this.runners.map((r, i) => {
       const row = el('li', 'row');
       row.style.setProperty('--cloth', CLOTH[(r.lane - 1) % 8]);
