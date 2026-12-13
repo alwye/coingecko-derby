@@ -119,9 +119,11 @@ class Caller {
     const out = [];
     const say = (key, text) => { if (!this.said.has(key)) { this.said.add(key); out.push(text); } };
     const runners = this.race.runners;
-    say('off', 'And they are off.');
     let lead = -1;
     pcts.forEach((p, i) => { if (p !== null && (lead < 0 || p > pcts[lead])) lead = i; });
+    // A page opened after the start joins the race with who leads, not the start.
+    if (t <= 10000) say('off', 'And they are off.');
+    else if (lead >= 0) say('off', `${label(runners[lead])} leads at ${f.pct(pcts[lead])}.`);
     if (lead >= 0) {
       if (this.leader === null) this.leader = lead;
       else if (lead !== this.leader && t > 4000) {
@@ -673,12 +675,16 @@ function card(r, race, { pickable, picked }) {
   return c;
 }
 
+// The Monkey's draw comes from a Solana block unless none could be read in time.
+const blockDraw = (m) => !!(m?.slot && m.blockhash);
+
 function renderMonkey(race) {
   const m = race.monkey;
+  for (const s of document.querySelectorAll('.src-block')) s.hidden = !blockDraw(m);
   const text = el('div');
   text.append(el('b', null, `The Monkey picked #${m.lane}`));
   const p = el('p');
-  if (m.slot && m.blockhash) {
+  if (blockDraw(m)) {
     p.append(
       'Drawn from Solana block ',
       link(`${SOLSCAN}/block/${m.slot}`, m.slot.toLocaleString()),
@@ -893,7 +899,8 @@ function placings(race, mine) {
   const wrap = el('div', 'placings-wrap');
   const head = el('div', 'placings-head');
   const src = el('span', 'src');
-  src.append(link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'), " · Monkey's block from Solana");
+  src.append(link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'));
+  if (blockDraw(race.monkey)) src.append(" · Monkey's block from Solana");
   head.append(el('h3', null, 'All runners'), src);
   const ol = el('ol', 'placings');
   const rows = [...res.runners].sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || a.lane - b.lane);
@@ -1026,10 +1033,8 @@ function renderClock() {
     big = view.done ? 'Final' : f.clock(raceLength(view.race) - t);
     small = 'replay';
     urgent = !view.done && t > 0 && raceLength(view.race) - t < 15000;
-  } else if (phase === 'gathering') {
-    big = '…';
-    small = 'picking the field';
   }
+  // While the field is picked the stage message says so; no clock runs yet.
   const text = `${big}|${small}|${urgent}`;
   if (ui.clock.dataset.text === text) return;
   ui.clock.dataset.text = text;
@@ -1067,10 +1072,10 @@ function tick() {
   runIntro();
   if (screenFor() !== screen) renderRace();
   renderClock();
+  renderPickClock();
   if (now - lastSlow > 150) {
     lastSlow = now;
     renderDuel();
-    renderPickClock();
   }
   requestAnimationFrame(tick);
 }
