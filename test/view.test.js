@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, boardLeader, allLevel, declutterPins,
-  pinsFitBeside, duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
+  pinsFitBeside, duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, resultPcts, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
 // The races recorded on 6 and 13 Dec 2026 (docs/races).
@@ -739,4 +739,48 @@ test('activityLine: a pool with no trade in the race says so, also when its two 
   });
   assert.equal(activityLine(row(1797157190000, 1797157207000), { bellAt }), '3 trades by 2 wallets during the race; bought $120, sold $80');
   assert.equal(activityLine(row(1797157190000, 1797157206000), { bellAt }), 'No trades during the race. Both trades are from before the bell.');
+});
+
+test('resultPcts: rows that would read the same at different places show two decimals, real ties keep one', () => {
+  const rows = (...xs) => xs.map(([lane, place, pct]) => ({ lane, place, pct }));
+  const texts = (...xs) => Object.fromEntries(resultPcts(rows(...xs)));
+  // The live race of 13 Dec 2026, 17:14 UTC: #8 4th at +0.01 and #5 5th at 0 both read 0.0%.
+  assert.deepEqual(texts([3, 1, 15.8], [6, 2, 9.7], [1, 3, 8], [8, 4, 0.01], [5, 5, 0], [7, 6, -8.2], [2, 7, -32.9], [4, 8, -98.7]), {
+    3: '+15.8%', 6: '+9.7%', 1: '+8.0%', 8: '+0.01%', 5: '0.00%', 7: '−8.2%', 2: '−32.9%', 4: '−98.7%',
+  });
+  // A real tie keeps 0.1%.
+  assert.deepEqual(texts([1, 1, 5], [2, 2, 0], [3, 2, 0], [4, 4, -3]), { 1: '+5.0%', 2: '0.0%', 3: '0.0%', 4: '−3.0%' });
+  // A tie next to a near-tie: the whole tied place shows two decimals.
+  assert.deepEqual(texts([1, 1, 0.04], [2, 2, 0], [3, 2, 0], [4, 4, -3]), { 1: '+0.04%', 2: '0.00%', 3: '0.00%', 4: '−3.0%' });
+  // Below zero, and a chain of three: each pair that reads the same gets the second decimal.
+  assert.deepEqual(texts([1, 1, -1.37], [2, 2, -1.45]), { 1: '−1.37%', 2: '−1.45%' });
+  assert.deepEqual(texts([1, 1, 0.14], [2, 2, 0.11], [3, 3, 0.06], [4, 4, -0.2]), { 1: '+0.14%', 2: '+0.11%', 3: '+0.06%', 4: '−0.2%' });
+  assert.deepEqual(texts([1, 1, 0.1], [2, 2, 0.05], [3, 3, 0.01]), { 1: '+0.10%', 2: '+0.05%', 3: '0.0%' });
+  // Rows in any order; a runner with no result has no text.
+  assert.deepEqual(texts([5, 5, 0], [9, null, null], [8, 4, 0.01]), { 5: '0.00%', 8: '+0.01%' });
+});
+
+test('resultPcts: in the recorded races neighbours at different places never read the same', () => {
+  const fine = [];
+  for (const r of RACES) {
+    const shown = resultPcts(r.result.runners);
+    const rows = r.result.runners.filter((x) => x.pct !== null).sort((a, b) => a.place - b.place);
+    for (let k = 1; k < rows.length; k++) {
+      const [a, b] = [rows[k - 1], rows[k]];
+      if (a.place !== b.place) assert.notEqual(shown.get(a.lane), shown.get(b.lane), `${r.id} lanes ${a.lane} and ${b.lane}`);
+      else assert.equal(shown.get(a.lane), shown.get(b.lane), r.id);
+    }
+    for (const [lane, text] of shown) if (/\.\d\d%$/.test(text)) fine.push(`${r.id} #${lane} ${text}`);
+  }
+  // Only 081900 had such a pair: #8 5th at -1.37 and #5 6th at -1.45.
+  assert.deepEqual(fine, ['20261213-081900-1d64 #8 −1.37%', '20261213-081900-1d64 #5 −1.45%']);
+});
+
+test('the result rows and the verdict box take their % text from resultPcts', () => {
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const body = (name) => app.slice(app.indexOf(`function ${name}(`), app.indexOf('\n}\n', app.indexOf(`function ${name}(`)));
+  for (const name of ['verdictBox', 'placings']) {
+    assert.match(body(name), /const shown = resultPcts\(res\.runners\);/, name);
+    assert.match(body(name), /shown\.get\(/, name);
+  }
 });

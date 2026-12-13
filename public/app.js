@@ -1,6 +1,6 @@
 import { Track, avatar, clothBadge, CLOTH, CLOTH_TEXT } from './track.js';
 import { ASSET_VERSION } from './stage.js';
-import { duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, FINISH_HOLD_MS } from './view.js';
+import { duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, resultPcts, FINISH_HOLD_MS } from './view.js';
 import * as f from './format.js';
 
 const $ = (s) => document.querySelector(s);
@@ -961,6 +961,8 @@ function verdictBox(race, mine) {
   const place = (lane) => res.places[lane] ?? null;
   const finished = (who, lane) => (place(lane) ? `${who}, #${lane}, finished ${f.ordinal(place(lane))}.` : `${who}, #${lane}, has no result.`);
   const m = race.monkey.lane;
+  // The same text as the lane's result row.
+  const shown = resultPcts(res.runners);
   let verdict = '';
   if (mine) {
     const yp = place(mine), mp = place(m);
@@ -987,7 +989,7 @@ function verdictBox(race, mine) {
     horse.append(clothBadge(lane), el('span', 'r-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)));
     p.append(horse, el('span', 'vtext', text));
     const pct = res.pct[lane];
-    if (pct !== null && pct !== undefined) p.append(el('span', `vpct ${pctClass(pct)}`, f.pct(pct)));
+    if (pct !== null && pct !== undefined) p.append(el('span', `vpct ${pctClass(pct)}`, shown.get(lane) ?? f.pct(pct)));
     v.append(p);
   }
   return v;
@@ -1003,13 +1005,14 @@ function placings(race, mine) {
   head.append(el('h3', null, 'All runners'), src);
   const ol = el('ol', 'placings');
   const rows = [...res.runners].sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || a.lane - b.lane);
+  const shown = resultPcts(res.runners);
   for (const x of rows) {
     const r = runnerAt(race, x.lane);
     const li = el('li', `placing${x.lane === mine ? ' you' : ''}`);
     const name = el('span', 'r-name');
     name.append(el('span', 'r-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)), marksOf(race, x.lane, mine));
     li.append(placeEl(x.place), clothBadge(r.lane), avatar(r), name);
-    li.append(el('span', `r-pct ${pctClass(x.pct)}`, x.pct === null ? 'no result' : f.pct(x.pct)));
+    li.append(el('span', `r-pct ${pctClass(x.pct)}`, x.pct === null ? 'no result' : shown.get(x.lane) ?? f.pct(x.pct)));
     const tx = el('span', 'tx');
     if (x.pct === null) tx.append(el('span', null, 'no price'));
     else if (sameTrade(x)) tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'last trade'));

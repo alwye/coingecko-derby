@@ -298,6 +298,21 @@ export function winnerLine(race) {
 
 // ---- the result rows
 
+// The % change each result row and verdict line shows, by lane: to 0.1%, unless two rows next to
+// each other at different places would show the same text (+0.01 and 0.00 both read 0.0%). Then
+// both places show two decimals ('+0.01%' and '0.00%'), which the stored figures have, so the
+// rows do not look tied. Rows that share a place are a real tie and keep 0.1%; a place shows the
+// same way for all its rows. rows: the result's runners, { lane, place, pct }. Returns a Map.
+export function resultPcts(rows) {
+  const ranked = rows.filter((x) => priced(x.pct)).sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || a.lane - b.lane);
+  const fine = new Set();
+  for (let k = 1; k < ranked.length; k++) {
+    const a = ranked[k - 1], b = ranked[k];
+    if (a.place !== b.place && f.pct(a.pct) === f.pct(b.pct)) fine.add(a.place).add(b.place);
+  }
+  return new Map(ranked.map((x) => [x.lane, f.pct(x.pct, fine.has(x.place) ? 2 : 1)]));
+}
+
 // No trade between the bell and the finish: both ends pinned the same trade.
 export const sameTrade = (x) => !!x?.start?.tx && x.start.tx === x.finish?.tx;
 
