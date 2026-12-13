@@ -242,7 +242,8 @@ body[data-screen='gathering'] .stage-msg b::after { content: ''; display: inline
 .slot.p1 { color: var(--gold); }
 .slot.p2 { color: #dfe6ec; }
 .slot.p3 { color: #e3a46a; }
-.board .row .pos { visibility: hidden; }
+/* The row keeps its place for screen readers (the slots are aria-hidden); the slot over it shows it. */
+.board .row .pos { color: transparent; }
 .board .row { position: absolute; top: 0; right: 0; left: 0; z-index: 1; display: grid; grid-template-columns: 38px 26px 22px minmax(0, 1fr) auto 64px; align-items: center; gap: 7px; height: calc(var(--pitch) - 4px); padding: 0 8px 0 6px; transform: translateY(calc(var(--k, 0) * var(--pitch))); border-radius: 9px; background: #143a2b; transition: transform .2s ease-out; }
 .board .row.rising { z-index: 2; }
 .board .row.lead { background: linear-gradient(90deg, #5b4e1d, #1b4030); }
