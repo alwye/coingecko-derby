@@ -1,5 +1,6 @@
 // The racetrack: eight lanes, one horse each, positions from price moves.
 import * as f from './format.js';
+import { placesOf } from './view.js';
 
 // Saddle cloth colours used in American racing, lanes 1 to 8.
 export const CLOTH = ['#d62828', '#f4f4f0', '#1d4ed8', '#facc15', '#15803d', '#111111', '#f97316', '#ec4899'];
@@ -58,15 +59,6 @@ export function clothBadge(lane) {
   b.style.setProperty('--cloth', CLOTH[(lane - 1) % 8]);
   b.style.setProperty('--cloth-text', CLOTH_TEXT[(lane - 1) % 8]);
   return b;
-}
-
-function placesOf(values) {
-  const order = values
-    .map((v, i) => ({ v, i }))
-    .sort((a, b) => (a.v === null) - (b.v === null) || (b.v ?? 0) - (a.v ?? 0) || a.i - b.i);
-  const place = new Array(values.length);
-  order.forEach((o, k) => { place[o.i] = k + 1; });
-  return place;
 }
 
 export class Track {
