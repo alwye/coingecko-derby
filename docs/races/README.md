@@ -1,6 +1,6 @@
 # Recorded races
 
-28 races the app saved, one JSON file each: 4 on 6 Dec 2026 and 24 on 13 Dec 2026. To replay them, copy them into `data/races/` (see Run it in the main README).
+28 races the app saved, one JSON file each: 4 on 6 Dec 2026 and 24 on 13 Dec 2026. To replay them with no key, run `npm run replay`, which copies them into `data/races/` (see Run it in the main README).
 
 Each file is one race: `runners` (the field, with each card's data and `form.score`), `favouriteLane`, `monkey` (`lane`, `slot`, `blockhash`), `frames` (one a second: ms after the bell, then each lane's live % since the bell), and `result` (`places`, `pct`, and for each runner the pinned `start` and `finish` trades, with the Solana signature in `tx`, or `source: "feed"`).
 

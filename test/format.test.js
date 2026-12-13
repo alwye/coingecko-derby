@@ -92,7 +92,7 @@ test('the line under a replay names the step the top button offers', () => {
 test('a replay-only server with no races says how to add them, not to call one', () => {
   assert.deepEqual(noRaceText(st('idle', false, 'replay-only')), {
     title: 'No saved races on this server',
-    sub: 'Copy docs/races/*.json into data/races/ and restart (README, Run it).',
+    sub: 'Start it with npm run replay, which copies them in (README, Run it).',
   });
   assert.equal(noRaceText(st('idle', true, null)).title, 'No races yet');
   assert.match(noRaceText(st('idle', true, null)).sub, /^Call the first race/);

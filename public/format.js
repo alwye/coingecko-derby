@@ -88,7 +88,7 @@ export function replayNextStep(s, canWatchLive) {
 // to add the recorded ones.
 export function noRaceText(s) {
   if (s?.noCallReason === 'replay-only') {
-    return { title: 'No saved races on this server', sub: 'Copy docs/races/*.json into data/races/ and restart (README, Run it).' };
+    return { title: 'No saved races on this server', sub: 'Start it with npm run replay, which copies them in (README, Run it).' };
   }
   return { title: 'No races yet', sub: 'Call the first race. It takes about five minutes from the call to the result.' };
 }

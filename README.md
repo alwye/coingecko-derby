@@ -4,7 +4,7 @@ Up to eight tokens from new Solana pools race for three minutes on their real pr
 
 Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
-Watch the 28 recorded races with no key: copy `docs/races/*.json` into `data/races/`, then run `COINGECKO_API_KEY=replay-only npm start` (see [Run it](#run-it)).
+Watch the 28 recorded races with no key: `npm run replay` (see [Run it](#run-it)).
 
 ![A recorded race, replayed: COPYCAT #4 leads at +47.2% with 33 seconds to go](docs/race.png)
 
@@ -43,7 +43,7 @@ Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 95 tests, no key, no network
+npm test               # 100 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -52,14 +52,13 @@ Press **Call the next race**. The paddock opens a few seconds later, the bell go
 
 **Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. The free Long Tail Analyst key should work. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
 
-**To watch the 28 races in `docs/races/` without a paid key**, copy them into `data/races/` and start the server with a placeholder key. The server does not start without a value for the key, and a fresh clone has no `data/` folder yet:
+**To watch the 28 races in `docs/races/` without a paid key:**
 
 ```sh
-mkdir -p data/races && cp docs/races/*.json data/races/
-COINGECKO_API_KEY=replay-only npm start   # open http://127.0.0.1:3000/race/20261206-053821-1646
+npm run replay   # open http://127.0.0.1:3000/race/20261213-071900-5819
 ```
 
-With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. If `data/races/` is empty, the page and the server log say to copy the races first. With a real key, the same copy adds the 28 races to your stats.
+It copies the races into `data/races/`, keeping any race already there, and starts the server with the placeholder key `replay-only`. A key in `.env` or the shell is not used. With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. The same placeholder works by hand: `COINGECKO_API_KEY=replay-only npm start` shows the races already in `data/races/`, and if there are none, the page and the server log say to start with `npm run replay`. With a real key, copying `docs/races/*.json` into `data/races/` adds the 28 races to your stats.
 
 With Docker (not yet tested on a host: the image has not been built yet). On its first start the container copies the 28 races in `docs/races/` into the empty volume:
 
@@ -136,13 +135,13 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 ## Tests
 
-`npm test` runs 95 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
+`npm test` runs 100 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
 
 - settlement: reference trades, waiting for the trade API, the feed-price fallback, trade counts, placings and dead heats
 - the field rules, the form score, the Monkey's draw and the name filter
 - stats, player records and the daily race count across restarts
 - the page's text: number formatting, next-step lines, replay-only mode, the key messages and the attribution wording
-- the server: the visitor's address behind a proxy and on Fly.io, static files and security headers, the Docker entrypoint's first-start copy
+- the server: the visitor's address behind a proxy and on Fly.io, static files and security headers, the Docker entrypoint's first-start copy, `npm run replay`
 - the race screen's rules, played over every frame of the recorded races
 - the asset rules: licences, sheet layout, no 3D model files, first-visit bytes, asset versions
 
@@ -204,6 +203,7 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 - `src/cg.js` is the Coingecko client: pacing, retries and the credit count.
 - `src/store.js` saves races and computes the stats.
 - `src/server.js` serves the JSON API and server-sent events.
+- `src/replay.js` is `npm run replay`: it copies the recorded races into the data folder and starts the server with no key.
 - `src/static.js` serves the files in `public/` from memory, gzipped where that helps, with the security headers.
 - `public/` is the page: plain HTML, CSS and JavaScript, no build step.
 - `public/app.js` follows the server's state and picks the screen for each phase: the pick screen in the paddock, the race, then the result.

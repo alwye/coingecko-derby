@@ -219,7 +219,7 @@ server.listen(config.port, config.host, () => {
   log.info(`Long Tail Derby on http://${config.host}:${config.port}`);
   if (config.replayOnly) log.info('Replays only: no API key, so no new races and no API calls.');
   if (config.replayOnly && !store.index.length) {
-    log.warn(`No saved races in ${store.dir}. Copy docs/races/*.json there and restart (README, Run it).`);
+    log.warn(`No saved races in ${store.dir}. Start with npm run replay, which copies them in (README, Run it).`);
   }
   engine.startAuto();
 });

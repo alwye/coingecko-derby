@@ -12,8 +12,8 @@ function num(name, fallback) {
   return n;
 }
 
-// The README's placeholder key. With it the server shows saved races and starts no new ones,
-// so it makes no API calls.
+// The placeholder key that npm run replay sets (src/replay.js). With it the server shows saved
+// races and starts no new ones, so it makes no API calls.
 export const REPLAY_ONLY_KEY = 'replay-only';
 
 export const config = {
@@ -55,6 +55,6 @@ export const config = {
 
 export function assertConfig() {
   if (!config.apiKey) {
-    throw new Error(`COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key, or watch the recorded races with no key: mkdir -p data/races && cp docs/races/*.json data/races/ && COINGECKO_API_KEY=${REPLAY_ONLY_KEY} npm start (README, Run it).`);
+    throw new Error('COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key, or watch the recorded races with no key: npm run replay (README, Run it).');
   }
 }
