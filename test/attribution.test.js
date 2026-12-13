@@ -24,4 +24,6 @@ test('Coingecko data is credited with the attribution guide wording and link', (
     assert.equal(text, 'Powered by Coingecko API');
   }
   assert.match(read('public/app.js'), /link\('https:\/\/www\.coingecko\.com\/en\/api\/', 'Powered by Coingecko API', 'attrib'\)/);
+  // The shared result text is plain text, so it carries the link written out.
+  assert.match(read('public/app.js'), /'Prices and trades: Powered by Coingecko API \(https:\/\/www\.coingecko\.com\/en\/api\/\)\. No money involved\.'/);
 });
