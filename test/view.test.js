@@ -1,0 +1,538 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+  placesOf, prebellPlaces, noseTargets, leaderX, finishLineX, boardOrder, declutterPins, duelLine,
+  winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, MAX_LAG_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
+} from '../public/view.js';
+
+// The four races recorded on 6 Dec 2026 (docs/races).
+const dir = new URL('../docs/races/', import.meta.url);
+const RACES = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort()
+  .map((n) => JSON.parse(fs.readFileSync(new URL(n, dir), 'utf8')));
+const race = (id) => structuredClone(RACES.find((r) => r.id === id));
+const raceLength = (r) => r.finishAt - r.bellAt;
+const officialTargets = (r) => r.runners.map((x) => r.result.pct[x.lane] ?? null);
+
+// The app's frame interpolation (public/app.js interp) and its easing (public/track.js loop).
+function interp(frames, t) {
+  if (t <= frames[0][0]) return frames[0].slice(1);
+  for (let i = 1; i < frames.length; i++) {
+    const b = frames[i];
+    if (b[0] >= t) {
+      const a = frames[i - 1];
+      const k = b[0] === a[0] ? 1 : (t - a[0]) / (b[0] - a[0]);
+      return b.slice(1).map((v, j) => {
+        const u = a[j + 1];
+        if (v === null || u === null) return v;
+        return u + (v - u) * k;
+      });
+    }
+  }
+  return frames[frames.length - 1].slice(1);
+}
+function ease(disp, target, dt) {
+  const k = 1 - Math.exp(-Math.min(100, dt) / 280);
+  return target.map((t, i) => {
+    if (t === null) return null;
+    const d = disp[i] ?? 0;
+    return Math.abs(t - d) < 0.01 ? t : d + (t - d) * k;
+  });
+}
+
+// Play a race at 60 frames a second: speed 4 is a replay, speed 1 a live race, where a new
+// frame lands once a second. Calls fn(now, b, shown values) on each frame.
+function play(r, speed, fn, mask = (v) => v) {
+  const dt = 1000 / 60;
+  const len = raceLength(r);
+  let disp = r.runners.map(() => 0);
+  for (let now = 0; now * speed <= len; now += dt) {
+    const t = now * speed;
+    const target = speed === 1 ? r.frames[Math.min(r.frames.length - 1, Math.floor(t / 1000))].slice(1) : interp(r.frames, t);
+    disp = ease(disp, mask(target, t), dt);
+    fn(now, t / len, disp);
+  }
+}
+
+// Stage geometry as the arcade design lays out its canvas, at 1440 px with the board on the
+// left, and at 390 px.
+function stageLayout(W, H, n) {
+  const phone = W < 700;
+  const trackTop = Math.round(H * (phone ? 0.37 : 0.405));
+  const trackBot = Math.round(H * (phone ? 0.955 : 0.935));
+  const horse = phone ? Math.min(0.32, (trackBot - trackTop) / 640) : Math.min(0.62, (trackBot - trackTop) / 660);
+  const pad = phone ? 12 : 20;
+  const laneY = [];
+  const laneS = [];
+  for (let i = 0; i < n; i++) {
+    const u = n === 1 ? 0.5 : i / (n - 1);
+    laneY.push(Math.round(trackTop + pad + 6 + u * (trackBot - trackTop - pad * 2 - 2)));
+    laneS.push(horse * (0.86 + 0.14 * u));
+  }
+  const leadX = phone ? W - 26 : Math.round(W * 0.885);
+  const startX = phone ? Math.round(W * 0.72) : Math.round(W * 0.66);
+  const minNose = phone ? 118 : Math.max(370 + (210 * horse) / 0.6, W * 0.36);
+  return { phone, startX, leadX, packSpan: Math.max(80, leadX - minNose), laneY, laneS, groundSpeed: 1150 * horse };
+}
+const LAYOUTS = [stageLayout(1440, 620, 8), stageLayout(390, 300, 8)];
+
+// Pins and saddle cloths, measured from the rendered frames: head 84 px behind the nose, cloth
+// centre 150 px behind it and 88 px above the feet, at the sprite's scale.
+function boxes(r, L, noses, { you, monkey }) {
+  const pins = [];
+  const cloths = [];
+  r.runners.forEach((x, i) => {
+    const s = L.laneS[i];
+    const ph = L.phone ? 15 : 22;
+    const marks = (x.lane === monkey ? ph + 3 : 0) + (x.lane === you ? (L.phone ? 26 : 38) + 3 : 0);
+    const head = noses[i] - 84 * s;
+    const top = L.laneY[i] - 214 * s - (L.phone ? 6 : 10);
+    pins.push({ lane: x.lane, x: head - ph / 2, y: top - ph - 5, w: ph + marks + (marks ? 4 : 0), h: ph });
+    cloths.push({ lane: x.lane, x: noses[i] - 150 * s - 24 * s, y: L.laneY[i] - 88 * s - 17 * s, w: 48 * s, h: 34 * s });
+  });
+  return { pins, cloths };
+}
+
+// A seeded random source, so failures repeat.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Values with ties (drawn from a short list) and runners with no price.
+function randomField(r, n) {
+  const pool = [0, 0.04, 2.5, -3, 12.52, 12.52, -96.6, 40, 76.17, -0.05];
+  return Array.from({ length: n }, () => {
+    const u = r();
+    if (u < 0.15) return null;
+    if (u < 0.5) return pool[Math.floor(r() * pool.length)];
+    return (r() - 0.4) * 160;
+  });
+}
+
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// ---- places
+
+test('placesOf: highest % first, no price last, ties keep race order', () => {
+  assert.deepEqual(placesOf([5, 12, -3, null, 12]), [3, 1, 4, 5, 2]);
+  assert.deepEqual(placesOf([null, 0, null]), [2, 1, 3]);
+  // Anything that is not a finite number counts as no price.
+  assert.deepEqual(placesOf([undefined, NaN, 1]), [2, 3, 1]);
+  assert.deepEqual(placesOf([]), []);
+});
+
+test('placesOf on the official % gives the official places of every recorded race', () => {
+  for (const r of RACES) {
+    const places = placesOf(officialTargets(r));
+    r.runners.forEach((x, i) => assert.equal(places[i], r.result.places[x.lane], `${r.id} lane ${x.lane}`));
+  }
+});
+
+test('places show – before the bell and for a runner with no price', () => {
+  const r = race('20261206-042844-b376');
+  const atBell = r.frames[0].slice(1);
+  assert.deepEqual(prebellPlaces(placesOf(atBell), 0), Array(8).fill('–'));
+  assert.deepEqual(prebellPlaces(placesOf(atBell), -0.2), Array(8).fill('–'));
+  const mid = interp(r.frames, 90_000);
+  const places = placesOf(mid);
+  assert.deepEqual(prebellPlaces(places, 0.5), places.map((p) => ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][p - 1]));
+  const gone = mid.map((v, i) => (i === 3 ? null : v));
+  const labels = prebellPlaces(placesOf(gone), 0.5, gone);
+  assert.equal(labels[3], '–');
+  assert.deepEqual(labels.filter((x) => x !== '–').sort(), ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th']);
+});
+
+// ---- the track
+
+// Track order equals placesOf: a horse placed ahead is never behind on the track, and a higher
+// value is strictly ahead once the race is on.
+function assertTrackOrder(values, b, L, msg) {
+  const x = noseTargets(values, b, L);
+  const places = placesOf(values);
+  const lead = leaderX(b, L);
+  for (let i = 0; i < values.length; i++) {
+    assert.ok(x[i] <= lead + 1e-9 && x[i] >= lead - L.packSpan - 1e-9, `${msg}: runner ${i} outside the pack span`);
+    for (let j = 0; j < values.length; j++) {
+      if (places[i] < places[j]) assert.ok(x[i] >= x[j], `${msg}: place ${places[i]} behind place ${places[j]}`);
+      const vi = values[i];
+      const vj = values[j];
+      if (b > 0 && Number.isFinite(vi) && (vj === null || vi > vj)) assert.ok(x[i] > x[j], `${msg}: ${vi} not ahead of ${vj}`);
+    }
+  }
+  return x;
+}
+
+test('noseTargets: track order equals placesOf on every frame of every recorded race', () => {
+  for (const r of RACES) {
+    for (const L of LAYOUTS) {
+      for (let t = 0; t <= raceLength(r); t += 250) {
+        assertTrackOrder(interp(r.frames, t), t / raceLength(r), L, `${r.id} t=${t}`);
+      }
+    }
+  }
+});
+
+test('noseTargets: random fields with ties and missing prices keep the same order', () => {
+  const r = rng(20261212);
+  for (let k = 0; k < 3000; k++) {
+    const n = 2 + Math.floor(r() * 7);
+    const values = randomField(r, n);
+    const b = [0, 0.01, 0.05, 0.3, 1][k % 5];
+    const L = LAYOUTS[k % 2];
+    const x = assertTrackOrder(values, b, L, `case ${k} ${JSON.stringify(values)} b=${b}`);
+    if (b > 0) {
+      // No price: behind every priced horse, at the back of the span.
+      values.forEach((v, i) => {
+        if (v !== null) return;
+        values.forEach((w, j) => { if (w !== null) assert.ok(x[i] < x[j], `case ${k}: no-price runner ${i} not behind ${j}`); });
+      });
+    } else {
+      // At the gate everyone stands on the start line.
+      for (const xi of x) assert.equal(xi, L.startX);
+    }
+  }
+});
+
+test('noseTargets: x is a straight line in the % change, scaled by a spread of at least 20 points', () => {
+  const L = LAYOUTS[0];
+  const cases = [
+    [10, 4, -2, 0.5, 3, 3, -9, 7], // spread 19: the 20-point floor applies
+    interp(race('20261206-042844-b376').frames, 180_000), // spread 142.7 points
+    [1, 1, 1, null, 1, 1, 1, 1], // all level
+  ];
+  for (const values of cases) {
+    const x = noseTargets(values, 1, L);
+    const live = values.filter((v) => v !== null);
+    const max = Math.max(...live);
+    const spread = Math.max(MIN_SPREAD, max - Math.min(...live));
+    const slope = ((1 - NO_PRICE_GAP) * L.packSpan) / spread;
+    values.forEach((v, i) => {
+      if (v === null) assert.equal(x[i], L.leadX - L.packSpan);
+      else assert.ok(Math.abs(x[i] - (L.leadX - (max - v) * slope)) < 1e-9, `value ${v}`);
+    });
+  }
+  // A quiet field (spread under 20) does not stretch over the whole span.
+  const quiet = noseTargets([2, 1, 0], 1, L);
+  assert.ok(quiet[0] - quiet[2] < L.packSpan * 0.1 * 1.0001 + 1e-9 && quiet[0] - quiet[2] > L.packSpan * 0.09);
+});
+
+test('the finish band reaches the leader\'s nose exactly when progress hits 1', () => {
+  for (const r of RACES) {
+    for (const L of LAYOUTS) {
+      for (const speed of [4, 1]) {
+        const runPx = (raceLength(r) / 1000 / speed) * L.groundSpeed;
+        let last = Infinity;
+        for (let t = 0; t <= raceLength(r); t += 500) {
+          const b = t / raceLength(r);
+          const finish = finishLineX(b, L, runPx);
+          const leader = Math.max(...noseTargets(interp(r.frames, t), b, L));
+          if (b < 1) assert.ok(finish > leader, `${r.id} ${speed}x: finish reached the leader at b=${b}`);
+          else assert.equal(finish, leader, `${r.id} ${speed}x`);
+          assert.ok(finish <= last, `${r.id} ${speed}x: the band moved back at b=${b}`);
+          last = finish;
+        }
+      }
+    }
+  }
+});
+
+// ---- the board
+
+// Shown value, to 0.1%, as the board prints it.
+const shown = (v) => (v === null ? null : Number(v.toFixed(1)));
+
+test('boardOrder: no row moves twice within 300 ms, and the board is never a second behind', () => {
+  for (const r of RACES) {
+    for (const speed of [4, 1]) {
+      let st = null;
+      let staleFrom = null;
+      let moves = 0;
+      const moved = r.runners.map(() => -Infinity);
+      play(r, speed, (now, b, disp) => {
+        const prev = st;
+        st = boardOrder(st, disp, now);
+        if (prev && st.order !== prev.order) {
+          moves++;
+          r.runners.forEach((_, i) => {
+            if (st.places[i] === prev.places[i]) return;
+            assert.ok(now - moved[i] >= HOLD_MS, `${r.id} ${speed}x: runner ${i} moved again after ${now - moved[i]} ms`);
+            moved[i] = now;
+          });
+          // The rows that went up are the ones to draw on top.
+          assert.deepEqual(st.rising, st.order.filter((i) => st.places[i] < prev.places[i]));
+        }
+        // Out of date: some row sits under a row showing a lower value.
+        const s = disp.map(shown);
+        const stale = st.order.some((i, k) => k > 0 && s[i] > s[st.order[k - 1]]);
+        staleFrom = stale ? staleFrom ?? now : null;
+        if (stale) assert.ok(now - staleFrom <= MAX_LAG_MS + 17, `${r.id} ${speed}x: board ${now - staleFrom} ms behind`);
+        // In date: down the board, each horse is ahead on the track, up to the 0.1% the board shows.
+        if (!stale && b > 0) {
+          const L = LAYOUTS[0];
+          const x = noseTargets(disp, b, L);
+          const slack = (0.1 / MIN_SPREAD) * L.packSpan;
+          st.order.forEach((i, k) => { if (k) assert.ok(x[st.order[k - 1]] >= x[i] - slack, `${r.id}: board and track disagree`); });
+        }
+      });
+      assert.ok(moves > 5, `${r.id} ${speed}x: only ${moves} board changes`);
+    }
+  }
+});
+
+test('boardOrder: equal shown values keep the old order', () => {
+  // Runner 1 is above runner 0; both show +5.0%.
+  let st = boardOrder(null, [4, 6, 1], 0);
+  assert.deepEqual(st.order, [1, 0, 2]);
+  for (let now = 0; now <= 2000; now += 50) st = boardOrder(st, [5.04, 4.96, 1], now);
+  assert.deepEqual(st.order, [1, 0, 2]);
+  // Once runner 0 shows more, the board follows after the hold.
+  st = boardOrder(st, [5.1, 4.96, 1], 2100);
+  assert.deepEqual(st.order, [1, 0, 2]);
+  st = boardOrder(st, [5.1, 4.96, 1], 2100 + HOLD_MS);
+  assert.deepEqual(st.order, [0, 1, 2]);
+  assert.deepEqual(st.rising, [0]);
+  // No price sorts last and keeps the old order among no-price rows.
+  st = boardOrder(null, [null, 3, null, 1], 0);
+  assert.deepEqual(st.order, [1, 3, 0, 2]);
+});
+
+test('boardOrder: a swap that undoes itself within 300 ms never shows', () => {
+  let st = boardOrder(null, [2, 1], 0);
+  for (let now = 0; now < 250; now += 16) st = boardOrder(st, [1, 2], now);
+  for (let now = 250; now < 1000; now += 16) st = boardOrder(st, [2, 1], now);
+  assert.deepEqual(st.order, [0, 1]);
+  assert.equal(st.committedAt, 0);
+});
+
+test('boardOrder: at the finish the order equals placesOf at once', () => {
+  for (const r of RACES) {
+    let st = null;
+    let last = 0;
+    play(r, 4, (now, b, disp) => { st = boardOrder(st, disp, now); last = now; });
+    // A change just went up, so a normal one would wait; the finish does not.
+    const official = officialTargets(r);
+    const fin = boardOrder({ ...st, committedAt: last }, official, last + 1, { final: true });
+    const places = placesOf(official);
+    assert.deepEqual(fin.places, places, r.id);
+    r.runners.forEach((x, i) => assert.equal(fin.places[i], r.result.places[x.lane], `${r.id} lane ${x.lane}`));
+  }
+  // Values within 0.1% still split by the full official figure.
+  const st = boardOrder(boardOrder(null, [2.8, 2.84], 0), [2.8, 2.84], 10, { final: true });
+  assert.deepEqual(st.order, [1, 0]);
+});
+
+test('boardOrder: a field of five, and a new field resets the board', () => {
+  let st = boardOrder(null, [1, 2, 3, 4, 5], 0);
+  assert.deepEqual(st.order, [4, 3, 2, 1, 0]);
+  st = boardOrder(st, [0, 0, 0], 10);
+  assert.deepEqual(st.order, [0, 1, 2]);
+});
+
+// ---- pins
+
+function checkPins(out, input, cloths, { you, monkey, leader, crownH }, msg) {
+  const kept = new Set([you, monkey, leader].filter(Boolean));
+  const box = (p) => (p.lane === leader ? { ...p, y: p.y - crownH, h: p.h + crownH } : p);
+  const shownPins = out.pins.filter((p) => p.show);
+  out.pins.forEach((p, k) => {
+    // A pin stays over its own horse: same x and width, only ever lifted.
+    assert.equal(p.lane, input[k].lane);
+    assert.equal(p.x, input[k].x);
+    assert.equal(p.w, input[k].w);
+    assert.ok(p.lift >= 0 && Math.abs(input[k].y - p.y - p.lift) < 1e-9, msg);
+    if (kept.has(p.lane)) assert.ok(p.show, `${msg}: kept pin ${p.lane} hidden`);
+    else if (p.show) assert.equal(p.lift, 0, `${msg}: pin ${p.lane} moved`);
+    if (!p.show) return;
+    for (const c of cloths) if (c.lane !== p.lane) assert.ok(!meets(box(p), c), `${msg}: pin ${p.lane} covers cloth ${c.lane}`);
+  });
+  for (let a = 0; a < shownPins.length; a++) {
+    for (let b = a + 1; b < shownPins.length; b++) {
+      assert.ok(!meets(box(shownPins[a]), box(shownPins[b])), `${msg}: pins ${shownPins[a].lane} and ${shownPins[b].lane} overlap`);
+    }
+  }
+  if (leader) {
+    const lp = out.pins.find((p) => p.lane === leader);
+    assert.deepEqual(out.crown, { lane: leader, x: lp.x + lp.w / 2, y: lp.y }, msg);
+  } else assert.equal(out.crown, null);
+}
+
+test('declutterPins: on every recorded race, kept pins never overlap and YOU and MONKEY always show', () => {
+  let hidden = 0;
+  let lifted = 0;
+  for (const r of RACES) {
+    const lanes = r.runners.map((x) => x.lane);
+    // The visitor's pick: each lane in turn, the Monkey's lane included (same horse).
+    for (const you of [null, ...lanes]) {
+      for (const L of LAYOUTS) {
+        for (let t = 0; t <= raceLength(r); t += 1000) {
+          const b = t / raceLength(r);
+          const values = interp(r.frames, t);
+          const noses = noseTargets(values, b, L);
+          const places = placesOf(values);
+          const leader = b > 0 ? lanes[places.indexOf(1)] : null;
+          const marks = { you, monkey: r.monkey.lane, leader, crownH: L.phone ? 10 : 14 };
+          const { pins, cloths } = boxes(r, L, noses, marks);
+          const out = declutterPins(pins, cloths, marks);
+          checkPins(out, pins, cloths, marks, `${r.id} you=${you} t=${t} ${L.phone ? 'phone' : 'wide'}`);
+          hidden += out.pins.filter((p) => !p.show).length;
+          lifted += out.pins.filter((p) => p.lift > 0).length;
+        }
+      }
+    }
+  }
+  // The races bunch up enough to exercise both rules.
+  assert.ok(hidden > 100, `hidden ${hidden}`);
+  assert.ok(lifted > 100, `lifted ${lifted}`);
+});
+
+test('declutterPins: a heap of pins', () => {
+  const pin = (lane, x, y) => ({ lane, x, y, w: 22, h: 22 });
+  const pins = [pin(1, 100, 100), pin(2, 105, 104), pin(3, 110, 98), pin(4, 300, 100)];
+  const cloths = [{ lane: 4, x: 90, y: 130, w: 30, h: 20 }];
+  const marks = { you: 2, monkey: 3, leader: 1, crownH: 12 };
+  const out = declutterPins(pins, cloths, marks);
+  checkPins(out, pins, cloths, marks, 'heap');
+  assert.deepEqual(out.pins.map((p) => p.show), [true, true, true, true]);
+  // YOU stays put, the Monkey goes above it, the leader and its crown above both.
+  assert.equal(out.pins[1].lift, 0);
+  assert.ok(out.pins[2].y + 22 <= out.pins[1].y);
+  assert.ok(out.pins[0].y + 22 <= out.pins[2].y);
+  assert.deepEqual(out.crown, { lane: 1, x: 111, y: out.pins[0].y });
+  // Without marks, the pin behind is hidden rather than moved.
+  const plain = declutterPins(pins, [], {});
+  assert.deepEqual(plain.pins.map((p) => p.show), [false, false, true, true]);
+  assert.equal(plain.crown, null);
+});
+
+test('declutterPins: a pin over another horse\'s cloth is hidden, but YOU is lifted clear', () => {
+  const pins = [{ lane: 1, x: 100, y: 100, w: 22, h: 22 }];
+  const cloths = [{ lane: 1, x: 100, y: 125, w: 30, h: 20 }, { lane: 2, x: 95, y: 110, w: 30, h: 20 }];
+  assert.equal(declutterPins(pins, cloths, {}).pins[0].show, false);
+  const you = declutterPins(pins, cloths, { you: 1 }).pins[0];
+  assert.equal(you.show, true);
+  assert.equal(you.y, 110 - 22 - 2);
+  // Its own cloth does not count.
+  assert.equal(declutterPins(pins, cloths.slice(0, 1), {}).pins[0].show, true);
+});
+
+// ---- the duel box
+
+test('duelLine: before the bell, same horse, and no pick', () => {
+  const lanes = [1, 2, 3, 4];
+  const zero = [0, 0, 0, 0];
+  const base = { monkey: 3, lanes, places: [1, 2, 3, 4], values: zero, b: 0 };
+  assert.deepEqual(duelLine({ ...base, pick: 1 }), { text: 'Beat the Monkey: finish ahead of its pick.', tone: '' });
+  assert.deepEqual(duelLine({ ...base, pick: null }), { text: 'The Monkey picked #3.', tone: '' });
+  assert.deepEqual(duelLine({ ...base, pick: 3 }), { text: 'Same horse as the Monkey.', tone: 'even' });
+  assert.deepEqual(duelLine({ ...base, pick: 3, b: 0.5 }), { text: 'Same horse as the Monkey.', tone: 'even' });
+  assert.deepEqual(duelLine({ ...base, pick: null, b: 0.5, values: [3, 2, 1, 0] }), { text: "The Monkey's pick is 3rd.", tone: '' });
+});
+
+test('duelLine: ahead and behind follow the board on the recorded races', () => {
+  // 042844: the Monkey's #2 lost 97%; #8 won. 042125: the Monkey's #3 came 2nd; #4 lost 97%.
+  const cases = [
+    ['20261206-042844-b376', 8, { text: 'You are ahead of the Monkey.', tone: 'ahead' }],
+    ['20261206-042125-d7b7', 4, { text: 'The Monkey is ahead.', tone: 'behind' }],
+  ];
+  for (const [id, pick, end] of cases) {
+    const r = race(id);
+    const lanes = r.runners.map((x) => x.lane);
+    const y = lanes.indexOf(pick);
+    const m = lanes.indexOf(r.monkey.lane);
+    let st = null;
+    let line = null;
+    play(r, 4, (now, b, disp) => {
+      st = boardOrder(st, disp, now);
+      line = duelLine({ pick, monkey: r.monkey.lane, lanes, places: st.places, values: disp, b });
+      if (!(b > 0)) assert.equal(line.text, 'Beat the Monkey: finish ahead of its pick.');
+      else if (shown(disp[y]) === shown(disp[m])) assert.deepEqual(line, { text: 'Level with the Monkey.', tone: 'even' });
+      else assert.equal(line.tone, st.places[y] < st.places[m] ? 'ahead' : 'behind', `${id} at ${now}`);
+    });
+    assert.deepEqual(line, end, id);
+  }
+});
+
+test('duelLine: a pick with no price', () => {
+  const r = race('20261206-042844-b376');
+  const lanes = r.runners.map((x) => x.lane);
+  const values = interp(r.frames, 120_000);
+  const without = (...idx) => values.map((v, i) => (idx.includes(i) ? null : v));
+  const line = (pick, vals) => duelLine({ pick, monkey: 2, lanes, places: placesOf(vals), values: vals, b: 0.6 }).text;
+  assert.equal(line(8, without(1)), "The Monkey's pick has no price.");
+  assert.equal(line(null, without(1)), "The Monkey's pick has no price.");
+  assert.equal(line(8, without(7)), 'Your pick has no price.');
+  assert.equal(line(8, without(1, 7)), "Your pick and the Monkey's pick have no price.");
+  assert.equal(line(2, without(1)), 'Same horse as the Monkey.');
+});
+
+// ---- the finish and the winner card
+
+test('finishValues: hold the live %, ease to the official %, land on it exactly', () => {
+  const r = race('20261206-042844-b376');
+  const live = r.frames.at(-1).slice(1);
+  const official = officialTargets(r);
+  assert.deepEqual(finishValues(live, official, 0), { values: live, official: false });
+  assert.deepEqual(finishValues(live, official, FINISH_HOLD_MS - 1), { values: live, official: false });
+  let prev = live;
+  for (let t = FINISH_HOLD_MS; t < FINISH_HOLD_MS + FINISH_EASE_MS; t += 50) {
+    const now = finishValues(live, official, t);
+    assert.equal(now.official, false);
+    now.values.forEach((v, i) => {
+      const lo = Math.min(live[i], official[i]);
+      const hi = Math.max(live[i], official[i]);
+      assert.ok(v >= lo - 1e-9 && v <= hi + 1e-9, `lane ${i + 1} left the range`);
+      assert.ok(Math.abs(official[i] - v) <= Math.abs(official[i] - prev[i]) + 1e-9, `lane ${i + 1} moved away`);
+    });
+    prev = now.values;
+  }
+  const end = finishValues(live, official, FINISH_HOLD_MS + FINISH_EASE_MS);
+  assert.deepEqual(end, { values: official, official: true });
+  // The board's top row at the end is the official winner (#8, +76.17%).
+  assert.equal(placesOf(end.values)[7], 1);
+  // No official result: no value from the ease on.
+  const none = official.map((v, i) => (i === 0 ? null : v));
+  assert.equal(finishValues(live, none, FINISH_HOLD_MS + 1).values[0], null);
+  assert.equal(finishValues(live, none, 10).values[0], live[0]);
+});
+
+test('winnerLine: trades, feed prices, a dead heat and no result', () => {
+  const trades = winnerLine(race('20261206-042125-d7b7'));
+  assert.deepEqual(trades, {
+    lanes: [2], pct: 12.52, heading: 'Winner',
+    line: 'Price change from the bell to the finish, from Solana trades.',
+  });
+  // 053115 settled on feed prices: the trade API was behind.
+  const feed = winnerLine(race('20261206-053115-47b1'));
+  assert.deepEqual(feed, {
+    lanes: [2], pct: 2.84, heading: 'Winner',
+    line: "Price change from the bell to the finish, from Coingecko's price feed.",
+  });
+  // No recorded race ended in a dead heat, so one is made from 053821: #3 given #2's figure.
+  const r = race('20261206-053821-1646');
+  r.result.pct[3] = r.result.pct[2];
+  r.result.runners.find((x) => x.lane === 3).pct = r.result.pct[2];
+  r.result.winners = [2, 3];
+  assert.deepEqual(winnerLine(r), {
+    lanes: [2, 3], pct: 28.41, heading: 'Dead heat',
+    line: 'Price change from the bell to the finish, from Solana trades.',
+  });
+  // One end of a dead heat on feed prices.
+  r.result.runners.find((x) => x.lane === 3).start = { price: 1, tx: null, source: 'feed' };
+  assert.equal(winnerLine(r).line, "Price change from the bell to the finish, from Solana trades and Coingecko's price feed.");
+  // A race that does not count has no winner.
+  r.result.winners = [];
+  r.result.winnerLane = null;
+  assert.equal(winnerLine(r), null);
+  assert.equal(winnerLine({ runners: [], result: null }), null);
+  // The big % is the recorded official figure.
+  for (const x of RACES) {
+    const w = winnerLine(x);
+    assert.equal(w.pct, x.result.runners.find((y) => y.lane === w.lanes[0]).pct, x.id);
+  }
+});
