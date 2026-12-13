@@ -6,7 +6,7 @@ Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
 Watch the recorded races with no key: copy `docs/races/*.json` into `data/races/`, then run `COINGECKO_API_KEY=replay-only npm start` (see [Run it](#run-it)).
 
-![A recorded race, replayed: COPYCAT #4 leads at +46.1% with 35 seconds to go](docs/race.png)
+![A recorded race, replayed: COPYCAT #4 leads at +47.2% with 33 seconds to go](docs/race.png)
 
 Race `20261206-042844-b376`, recorded on 6 Dec 2026 and replayed at 4x from its saved prices. Positions are price changes since the bell.
 
@@ -36,7 +36,7 @@ Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 91 tests, no key, no network
+npm test               # 94 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -110,6 +110,8 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
 
 ![The official result of race 20261206-042844-b376, each price linked to its Solana trade](docs/result.png)
 
+![The same replay on a phone, 33 seconds to go: the caller says COPYCAT AKXi (#4) takes the lead](docs/phone.png)
+
 ## Limits
 
 - The stream runs a few seconds behind the chain, so live positions can differ from the official result, as with the +49.2% and +76.2% above.
@@ -124,7 +126,7 @@ node -e 'const h=require("crypto").createHash("sha256").update(process.argv[1]).
 
 ## Tests
 
-`npm test` runs 92 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, the page's next-step lines, replay-only mode, the refused-key and missing-key messages, the attribution wording, the visitor address behind a proxy and on Fly.io, the static files (types, gzip, caching, security headers, and the files that are never served), the Docker entrypoint's first-start copy of the recorded races, the race screen's rules (places, where each horse stands, the board's order and how fast it changes, pins that never overlap and stand beside the noses at the gate, the finish band reaching the leader at the line) played over every frame of the recorded races, and the asset rules (licences, one frame layout for all sheets, no 3D model files, the size budget). They need no key and no network.
+`npm test` runs 94 tests with `node:test` on Node 22 and 26. They cover settlement from trade tapes (reference trades, waiting for the API to catch up, the feed-price fallback, trade counts during the race, placings and dead heats), the field rules and form score, the Monkey's draw, the name filter, stats and player records, the daily race count across restarts, number formatting, the page's next-step lines, replay-only mode, the refused-key and missing-key messages, the attribution wording, the visitor address behind a proxy and on Fly.io, the static files (types, gzip, caching, security headers, and the files that are never served), the Docker entrypoint's first-start copy of the recorded races, the race screen's rules (places, where each horse stands, the board's order and how fast it changes, pins that never overlap and stand beside the noses at the gate, the finish band reaching the leader at the line) played over every frame of the recorded races, and the asset rules (licences, one frame layout for all sheets, no 3D model files, the bytes of a first visit, a version on every asset URL). They need no key and no network.
 
 ## Deploy
 
