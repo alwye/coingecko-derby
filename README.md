@@ -149,7 +149,7 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 ## Deploy
 
-The `Dockerfile`, `docker-entrypoint.sh` and `fly.toml` have not been built or run yet; the first deploy with them is their first test.
+The Docker image has not been built and `fly.toml` has not been used yet, so the first deploy with them is their first test. The tests run `docker-entrypoint.sh` outside Docker and not as root: they check its first-start copy, not the switch to the `node` user.
 
 The app runs as one container with one volume.
 
