@@ -422,11 +422,18 @@ body[data-screen='pick'] .cards { scroll-margin-bottom: 96px; }
 .btn-share { align-self: flex-start; margin-top: 4px; padding: 11px 22px 12px; font-size: 19px; }
 .winner-head { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 6px 12px 6px 9px; border-radius: 9px; background: linear-gradient(#ffe066, #ffb300); color: #2a1a00; font: 400 20px/1 var(--display); box-shadow: 0 3px 0 var(--gold-dd); }
 .winner-head::before { content: ''; width: 22px; height: 22px; background: #5e3c00; -webkit-mask: url('/assets/icons/laurels-trophy.svg?v=2') center / contain no-repeat; mask: url('/assets/icons/laurels-trophy.svg?v=2') center / contain no-repeat; }
-.winner-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.winner-who .cloth-badge { width: 44px; height: 42px; border-radius: 9px; font-size: 28px; box-shadow: 0 0 0 2.5px #fff; }
-.winner-who .avatar { width: 40px; height: 40px; }
-.winner-sym { overflow: hidden; font: 400 34px/1 var(--display); white-space: nowrap; text-overflow: ellipsis; }
-.winner-who .r-tag { font-size: 15px; }
+/* The symbol and its tag run as text after the badge and the avatar, so a long symbol wraps
+   under itself (a hanging indent as wide as the badge and the avatar) instead of being cut. */
+.winner-who { --hang: 104px; min-width: 0; padding-left: var(--hang); line-height: 1; text-indent: calc(-1 * var(--hang)); }
+.winner-who > * { text-indent: 0; vertical-align: middle; }
+.winner-who .cloth-badge { width: 44px; height: 42px; margin-right: 10px; border-radius: 9px; font-size: 28px; box-shadow: 0 0 0 2.5px #fff; }
+.winner-who .avatar { width: 40px; height: 40px; margin-right: 10px; }
+.winner-sym { font: 400 34px/1 var(--display); overflow-wrap: anywhere; }
+/* The space after the symbol is where the tag can go to the next line. On one line it is the
+   10px gap before the tag (a space in this font is .188em); at a line end it hangs, so the tag
+   lines up under the symbol. */
+.winner-sym::after { content: ' '; word-spacing: calc(10px - .188em); }
+.winner-who .r-tag { font-size: 15px; white-space: nowrap; }
 .winner-pct { font: 900 78px/.9 var(--num); letter-spacing: -.01em; text-shadow: 0 3px 0 rgba(0, 0, 0, .35); }
 .winner-line { margin: 0; color: var(--cream); font: 600 16px/1.3 var(--num); letter-spacing: .02em; }
 
@@ -616,6 +623,7 @@ body[data-screen='pick'] .cards { scroll-margin-bottom: 96px; }
   .step.s2 .step-block { min-height: 62px; }
   .step.s3 .step-block { min-height: 56px; }
   .winner { grid-template-columns: 112px minmax(0, 1fr); padding: 10px 12px; }
+  .winner-who { --hang: 88px; }
   .winner-sym { font-size: 26px; }
   .winner-who .cloth-badge { width: 36px; height: 34px; font-size: 22px; }
   .winner-who .avatar { width: 32px; height: 32px; }
