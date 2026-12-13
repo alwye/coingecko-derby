@@ -14,7 +14,7 @@ New tokens can move tens of percent in a few minutes. Derby lets you watch that 
 
 Before the bell each runner has a form card built from Coingecko onchain data, and the Monkey picks a lane from a Solana block hash. Every race is saved, so over time the stats show whether reading the data beats the Monkey.
 
-Built for Long Tail (Coingecko API x Superteam), 6 to 12 Dec 2026. The races in `docs/races/` were recorded on 6 Dec.
+Built for Long Tail (Coingecko API x Superteam), 6 to 13 Dec 2026. The races in `docs/races/` were recorded on 6 Dec.
 
 ## What the recorded races show
 
