@@ -1,35 +1,23 @@
-// The racetrack: eight lanes, one horse each, positions from price moves.
+// The race on screen: the stage (a canvas, stage.js) and the board (HTML), both driven by the
+// rules in view.js. app.js gives it the field, the marks, the % values and a progress function.
 import * as f from './format.js';
-import { placesOf } from './view.js';
+import { Stage, CLOTH, CLOTH_TEXT } from './stage.js';
+import { boardOrder, prebellPlaces } from './view.js';
 
-// Saddle cloth colours used in American racing, lanes 1 to 8.
-export const CLOTH = ['#d62828', '#f4f4f0', '#1d4ed8', '#facc15', '#15803d', '#111111', '#f97316', '#ec4899'];
-export const CLOTH_TEXT = ['#ffffff', '#111111', '#ffffff', '#111111', '#ffffff', '#facc15', '#111111', '#111111'];
-const COAT = ['#6b3f24', '#8a4b2a', '#a7a29a', '#2d2724', '#c39a52', '#5b3b2c', '#7a5640', '#3a302b'];
-const MANE = ['#2a1810', '#4a2414', '#6f6a63', '#121010', '#8a6a35', '#24160f', '#3b2619', '#151110'];
+export { CLOTH, CLOTH_TEXT };
 
-// Static markup; the only value interpolated is the lane number.
-function horseMarkup(lane) {
-  return `<svg viewBox="0 0 120 80" class="horse-svg" aria-hidden="true">
-  <g class="far">
-    <path class="leg l-hf" d="M33 44 L29 60 L32 75"/>
-    <path class="leg l-ff" d="M70 43 L73 59 L70 75"/>
-  </g>
-  <path class="tail" d="M23 31 C14 31 8 38 4 49 C10 47 16 43 23 38 Z"/>
-  <path class="coat" d="M30 27 C40 23 58 23 68 25 C76 21 84 13 92 9 L96 7 C101 8 108 12 113 17 C114 19 113 22 110 22 C104 21 100 19 96 19 C90 24 84 33 80 40 C76 46 68 48 60 48 C48 49 38 48 32 46 C24 44 20 38 22 32 C23 29 26 27 30 27 Z"/>
-  <path class="mane" d="M68 25 C76 19 84 12 92 8 L90 14 C84 18 78 23 72 28 Z"/>
-  <circle class="eye" cx="104" cy="12.5" r="1.3"/>
-  <g class="near">
-    <path class="leg l-hn" d="M38 45 L41 60 L37 75"/>
-    <path class="leg l-fn" d="M76 41 L81 57 L84 73"/>
-  </g>
-  <rect class="cloth" x="41" y="27" width="21" height="15" rx="2.5"/>
-  <text class="cloth-num" x="51.5" y="38.6">${Number(lane)}</text>
-  <path class="breeches" d="M54 23 L62 27 L58 33"/>
-  <path class="silk" d="M50 24 C50 16 58 10 67 10 C70 12 70 15 68 17 C62 19 58 22 56 26 Z"/>
-  <path class="arm" d="M66 13 L80 17"/>
-  <circle class="cap" cx="72" cy="7" r="4.6"/>
-</svg>`;
+const EASE_MS = 280;        // shown values ease towards their targets, then land on them exactly
+const BOARD_MS = 100;       // board, strip and live line refresh
+const SLIDE_MS = 200;       // a board row's slide to its new place (style.css)
+const MOMENT_MS = 1500;     // "Photo finish" and "Your horse leads!"
+const LEAD_GAP_MS = 12000;  // "Your horse leads!" at most this often
+const SAY_GAP_MS = 5000;    // the hidden live line changes at most this often, unless a banner shows
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = text;
+  return e;
 }
 
 export function avatar(runner, size = 'sm') {
@@ -61,93 +49,151 @@ export function clothBadge(lane) {
   return b;
 }
 
+const TAGS = { you: ['tag tag-you', 'You'], monkey: ['tag tag-monkey', 'Monkey'], form: ['tag tag-form', 'Form'] };
+
+// Track keeps the interface app.js has always used: setField, setMarks, setTargets, snap,
+// setGallop and progressFn. It builds the stage, the progress strip and the board inside root,
+// unless board or strip elements are passed in.
+// Also: setNote(text) puts a short note in the board head, moment(text) shows a banner over
+// the stage, and snapshot() returns what the board shows now.
 export class Track {
-  constructor(root) {
+  constructor(root, { board = null, strip = null } = {}) {
     this.root = root;
-    this.lanes = [];
+    root.classList.add('track');
+    // Browser checks read the stage and the board order from here.
+    root.track = this;
+
+    this.wrap = el('div', 'stage-wrap');
+    this.canvas = el('canvas', 'stage');
+    this.canvas.setAttribute('role', 'img');
+    this.canvas.setAttribute('aria-label', 'Race track. The horses stand in the order of their price change since the bell, the same order as the board.');
+    this.note = el('p', 'stage-note', 'Loading the horses');
+    this.note.hidden = true;
+    this.banner = el('div', 'moment');
+    this.banner.hidden = true;
+    this.banner.setAttribute('aria-hidden', 'true');
+    this.wrap.append(this.canvas, this.note, this.banner);
+
+    this.strip = strip || el('div', 'strip');
+    this.strip.setAttribute('aria-hidden', 'true');
+    this.stripFill = el('div', 'strip-fill');
+    this.stripDots = el('div', 'strip-dots');
+    const stripTrack = el('div', 'strip-track');
+    stripTrack.append(this.stripFill, this.stripDots);
+    this.strip.replaceChildren(el('span', 'strip-start', 'Start'), stripTrack, el('span', 'strip-flag'));
+
+    this.board = board || el('div', 'board');
+    const head = el('div', 'board-head');
+    this.boardNote = el('span', 'board-note');
+    this.boardNote.hidden = true;
+    head.append(el('span', null, 'Place'), this.boardNote, el('span', null, 'Price change since the bell'));
+    this.tower = el('ol', 'tower');
+    this.board.replaceChildren(head, this.tower);
+
+    // Visually hidden; screen readers hear who leads and where the visitor's pick is.
+    this.say = el('p', 'sr-only');
+    this.say.setAttribute('aria-live', 'polite');
+
+    root.append(this.wrap);
+    if (!strip) root.append(this.strip);
+    if (!board) root.append(this.board);
+    root.append(this.say);
+
+    this.stage = new Stage(this.canvas);
+    this.stage.onChange = () => this.showLoading();
+
     this.runners = [];
     this.disp = [];
     this.target = [];
+    this.rows = [];
+    this.dots = [];
+    this.marks = { favourite: null, monkey: null, you: null };
+    this.gallop = false;
     this.progressFn = () => 0;
+    this.reset();
+
     this.last = performance.now();
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
-    new ResizeObserver(() => this.measure()).observe(root);
+    const ro = new ResizeObserver(() => this.measure());
+    ro.observe(this.wrap);
+    ro.observe(this.board);
+  }
+
+  reset() {
+    this.phase = null;
+    this.b = 0;
+    this.prevB = null;
+    this.rate = 0;
+    this.boardState = null;
+    this.lastCommit = null;
+    this.lastBoard = -Infinity;
+    this.leaderLane = null;
+    this.youLed = false;
+    this.lastLead = -Infinity;
+    this.sayText = null;
+    this.sayAt = -Infinity;
+    this.hideMoment();
   }
 
   setField(runners) {
     this.runners = runners;
     this.disp = runners.map(() => 0);
     this.target = runners.map(() => 0);
-    this.root.replaceChildren();
-    this.lanes = runners.map((r) => {
-      const lane = document.createElement('div');
-      lane.className = 'lane';
-      const i = (r.lane - 1) % 8;
-      lane.style.setProperty('--cloth', CLOTH[i]);
-      lane.style.setProperty('--cloth-text', CLOTH_TEXT[i]);
-      lane.style.setProperty('--coat', COAT[i]);
-      lane.style.setProperty('--mane', MANE[i]);
-      lane.style.setProperty('--stride', `${0.36 + ((r.lane * 7) % 5) * 0.025}s`);
-
-      const label = document.createElement('div');
-      label.className = 'lane-label';
-      const place = document.createElement('span');
-      place.className = 'lane-place';
-      const name = document.createElement('span');
-      name.className = 'lane-name';
-      const sym = document.createElement('span');
-      sym.className = 'lane-sym';
-      sym.textContent = r.symbol;
-      const second = document.createElement('span');
-      second.className = 'lane-second';
-      const tg = document.createElement('span');
-      tg.className = 'lane-tag';
-      tg.textContent = f.tag(r.mint);
-      const marks = document.createElement('span');
-      marks.className = 'lane-marks';
-      second.append(tg, marks);
-      name.append(sym, second);
-      const value = document.createElement('span');
-      value.className = 'lane-pct';
-      label.append(clothBadge(r.lane), avatar(r), name, value, place);
-
-      const run = document.createElement('div');
-      run.className = 'lane-run';
-      const horse = document.createElement('div');
-      horse.className = 'horse';
-      horse.innerHTML = horseMarkup(r.lane);
-      run.append(horse);
-      lane.append(label, run);
-      this.root.append(lane);
-      return { lane, run, horse, value, place, marks };
-    });
+    this.reset();
+    this.stage.setRunners(runners);
+    this.buildBoard();
+    this.root.classList.toggle('no-race', !runners.length);
+    this.say.textContent = '';
     this.measure();
+    this.showLoading();
   }
 
-  measure() {
-    const first = this.lanes[0];
-    if (!first) return;
-    this.runWidth = first.run.clientWidth;
-    this.horseWidth = first.horse.clientWidth || 84;
+  buildBoard() {
+    this.tower.style.setProperty('--n', this.runners.length);
+    this.rows = this.runners.map((r, i) => {
+      const row = el('li', 'row');
+      row.style.setProperty('--cloth', CLOTH[(r.lane - 1) % 8]);
+      row.style.setProperty('--cloth-text', CLOTH_TEXT[(r.lane - 1) % 8]);
+      row.style.setProperty('--k', i);
+      const pos = el('span', 'pos', '–');
+      const name = el('span', 'r-name');
+      name.append(el('span', 'r-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)));
+      const marks = el('span', 'r-marks');
+      const pct = el('span', 'r-pct', f.pct(0));
+      row.append(pos, clothBadge(r.lane), avatar(r), name, marks, pct);
+      this.tower.append(row);
+      return { row, pos, marks, pct, k: i, label: '–', text: f.pct(0), cls: '', risingUntil: 0 };
+    });
+    this.dots = this.runners.map((r) => {
+      const d = el('i');
+      d.style.setProperty('--c', CLOTH[(r.lane - 1) % 8]);
+      return d;
+    });
+    this.stripDots.replaceChildren(...this.dots);
+    this.paintMarks();
   }
 
-  // marks: { favourite, monkey, you } lanes, crowd: { lane: count }
-  setMarks({ favourite, monkey, you }) {
+  // marks: { favourite, monkey, you } lanes
+  setMarks({ favourite = null, monkey = null, you = null } = {}) {
+    const m = this.marks;
+    if (m.favourite === favourite && m.monkey === monkey && m.you === you) return;
+    this.marks = { favourite, monkey, you };
+    this.paintMarks();
+  }
+
+  paintMarks() {
+    const { favourite, monkey, you } = this.marks;
     this.runners.forEach((r, i) => {
-      const m = this.lanes[i].marks;
-      m.replaceChildren();
-      const add = (cls, text, title) => {
-        const s = document.createElement('span');
-        s.className = `mark ${cls}`;
-        s.textContent = text;
-        s.dataset.short = text[0];
-        s.title = title;
-        m.append(s);
-      };
-      if (r.lane === you) add('mark-you', 'YOU', 'Your pick');
-      if (r.lane === favourite) add('mark-fav', 'FORM', 'Form favourite');
-      if (r.lane === monkey) add('mark-monkey', 'MONKEY', "The Monkey's pick");
+      const R = this.rows[i];
+      if (!R) return;
+      const tags = [];
+      if (r.lane === you) tags.push('you');
+      if (r.lane === monkey) tags.push('monkey');
+      if (r.lane === favourite) tags.push('form');
+      R.marks.replaceChildren(...tags.map((t) => el('span', TAGS[t][0], TAGS[t][1])));
+      R.row.classList.toggle('you', r.lane === you);
+      this.dots[i]?.classList.toggle('you', r.lane === you);
     });
   }
 
@@ -157,16 +203,77 @@ export class Track {
 
   snap() {
     this.disp = this.target.slice();
+    this.stage.snap();
   }
 
   setGallop(on) {
-    this.root.classList.toggle('galloping', on);
+    this.gallop = !!on;
+  }
+
+  // A short note in the board head, such as "Live, not official". Empty hides it.
+  setNote(text) {
+    this.boardNote.textContent = text || '';
+    this.boardNote.hidden = !text;
+  }
+
+  // What the board shows now, for the duel box and the checks.
+  snapshot() {
+    const s = this.boardState;
+    return {
+      b: this.b,
+      phase: this.phase,
+      values: this.disp.slice(),
+      order: s ? s.order.slice() : this.runners.map((_, i) => i),
+      places: s ? s.places.slice() : this.runners.map((_, i) => i + 1),
+      labels: s ? prebellPlaces(s.places, this.b, this.disp) : this.runners.map(() => '–'),
+      leader: this.leaderLane,
+    };
+  }
+
+  measure() {
+    // On wide screens the board sits over the stage: keep the trailing horses clear of it.
+    const sr = this.wrap.getBoundingClientRect();
+    const br = this.board.getBoundingClientRect();
+    const over = br.width > 0 && br.left < sr.right && br.right > sr.left && br.top < sr.bottom && br.bottom > sr.top;
+    this.stage.leftInset = over ? Math.max(0, br.right - sr.left + 18) : 0;
+    this.stage.resize();
+    if (!this.banner.hidden) this.placeMoment();
+  }
+
+  showLoading() {
+    this.note.hidden = !(this.runners.length && this.stage.loading);
+  }
+
+  // A banner over the stage, placed above the pack so it never covers a horse.
+  moment(text, ms = MOMENT_MS, tone = '') {
+    const b = this.banner;
+    b.textContent = text;
+    b.className = `moment${tone ? ` moment-${tone}` : ''}`;
+    b.hidden = false;
+    this.placeMoment();
+    clearTimeout(this.momentTimer);
+    this.momentTimer = setTimeout(() => this.hideMoment(), ms);
+  }
+
+  placeMoment() {
+    const b = this.banner;
+    const spot = this.stage.bannerSpot();
+    b.style.left = `${Math.round(spot.cx)}px`;
+    b.classList.remove('tight');
+    if (spot.bottom - b.offsetHeight < 4) b.classList.add('tight');
+    b.style.top = `${Math.max(4, spot.bottom - b.offsetHeight)}px`;
+  }
+
+  hideMoment() {
+    clearTimeout(this.momentTimer);
+    if (this.banner) this.banner.hidden = true;
   }
 
   loop(now) {
-    const dt = Math.min(100, now - this.last);
+    const gap = now - this.last;
     this.last = now;
-    const k = 1 - Math.exp(-dt / 280);
+    const dt = Math.min(100, gap);
+    const k = 1 - Math.exp(-dt / EASE_MS);
     for (let i = 0; i < this.target.length; i++) {
       const t = this.target[i];
       if (t === null) { this.disp[i] = null; continue; }
@@ -174,32 +281,148 @@ export class Track {
       // Land exactly on the target so the final figure matches the official one.
       this.disp[i] = Math.abs(t - d) < 0.01 ? t : d + (t - d) * k;
     }
-    this.draw();
+
+    if (this.runners.length) {
+      const b = Math.min(1, Math.max(0, Number(this.progressFn()) || 0));
+      // Progress went back: the replay started again.
+      if (this.prevB !== null && b < this.prevB - 0.02) {
+        this.reset();
+        this.stage.reset();
+      }
+      const phase = b <= 0 ? 'pre' : b >= 1 ? 'post' : 'run';
+      // Progress per second, for the finish band's timing.
+      if (phase === 'run' && this.prevB !== null && b > this.prevB && gap > 0 && gap < 250) {
+        const r = (b - this.prevB) / (gap / 1000);
+        this.rate = this.rate ? this.rate + (r - this.rate) * 0.1 : r;
+      }
+      const changed = phase !== this.phase;
+      if (changed) this.enter(phase, b, gap);
+      this.b = b;
+      this.prevB = b;
+      if (changed || now - this.lastBoard >= BOARD_MS) {
+        this.lastBoard = now;
+        this.updateBoard(now, changed);
+      }
+      this.stage.setState({
+        b,
+        values: this.disp,
+        order: this.boardState?.order,
+        leader: this.leaderLane,
+        phase,
+        gallop: this.gallop,
+        rate: this.rate,
+        marks: { you: this.marks.you, monkey: this.marks.monkey },
+      });
+    }
+    this.stage.frame(now, gap);
     requestAnimationFrame(this.loop);
   }
 
-  draw() {
-    if (!this.lanes.length) return;
-    if (!this.runWidth) this.measure();
-    const b = Math.min(1, Math.max(0, this.progressFn()));
+  enter(phase, b, gap) {
+    const prev = this.phase;
+    this.phase = phase;
+    if (phase === 'run' && (prev === 'pre' || (prev === null && b < 0.02))) this.stage.markStart();
+    if (phase === 'post') {
+      // Seen crossing the line: flash and banner. A page opened after the finish gets neither.
+      if (prev === 'run' && gap < 1000) {
+        this.stage.markFinish();
+        this.moment('Photo finish', MOMENT_MS, 'photo');
+      } else this.stage.placeFinish();
+    }
+  }
+
+  updateBoard(now, changed) {
+    const post = this.phase === 'post';
+    this.boardState = boardOrder(this.boardState, this.disp, now, { final: post });
+    const { order, places, rising, committedAt } = this.boardState;
+    if (committedAt !== this.lastCommit) {
+      this.lastCommit = committedAt;
+      for (const i of rising) this.rows[i].risingUntil = now + SLIDE_MS + 80;
+    }
+    const labels = prebellPlaces(places, this.b, this.disp);
+    order.forEach((i, k) => {
+      const R = this.rows[i];
+      if (R.k !== k) { R.k = k; R.row.style.setProperty('--k', k); }
+    });
+    this.rows.forEach((R, i) => {
+      const v = this.disp[i];
+      if (R.label !== labels[i]) {
+        R.label = labels[i];
+        const m = labels[i].match(/^(\d+)(\D+)$/);
+        if (m) R.pos.replaceChildren(m[1], el('sup', null, m[2]));
+        else R.pos.replaceChildren(labels[i]);
+      }
+      const text = v === null ? 'no price' : f.pct(v);
+      if (R.text !== text) { R.text = text; R.pct.textContent = text; }
+      const p = this.b > 0 ? places[i] : 0;
+      const cls = [
+        'row',
+        this.runners[i].lane === this.marks.you ? 'you' : '',
+        p === 1 ? 'lead' : '',
+        p >= 1 && p <= 3 ? `p${p}` : '',
+        v !== null && v > 0.05 ? 'up' : '',
+        v !== null && v < -0.05 ? 'down' : '',
+        v === null ? 'noprice' : v <= -50 ? 'fallen' : '',
+        now < R.risingUntil ? 'rising' : '',
+      ].filter(Boolean).join(' ');
+      if (R.cls !== cls) { R.cls = cls; R.row.className = cls; }
+    });
+    // No leader while every priced horse shows the same change (the first seconds of a race).
+    const priced = this.rows.filter((R, i) => this.disp[i] !== null);
+    this.level = priced.length > 1 && priced.every((R) => R.text === priced[0].text);
+    this.leaderLane = this.b > 0 && order.length && !this.level ? this.runners[order[0]].lane : null;
+    this.updateStrip();
+    const moment = this.leadMoment(now);
+    this.updateSay(now, places, changed || moment);
+  }
+
+  // The progress strip: b * (1 + 0.35 * rel), the app's own position rule.
+  updateStrip() {
     const vals = this.disp.filter((v) => v !== null);
     const max = vals.length ? Math.max(...vals) : 0;
     const min = vals.length ? Math.min(...vals) : 0;
     const spread = Math.max(20, max - min);
-    const startX = this.horseWidth;
-    const finishX = this.runWidth - 18;
-    const places = placesOf(this.disp);
     this.disp.forEach((v, i) => {
       const rel = v === null ? -1 : (v - max) / spread;
-      const frac = b * (1 + 0.35 * rel);
-      const nose = startX + frac * (finishX - startX);
-      const L = this.lanes[i];
-      L.horse.style.transform = `translateX(${(nose - this.horseWidth).toFixed(1)}px)`;
-      L.value.textContent = v === null ? 'no price' : f.pct(v);
-      L.value.classList.toggle('up', v > 0.05);
-      L.value.classList.toggle('down', v < -0.05);
-      L.place.textContent = b > 0 ? f.ordinal(places[i]) : '';
-      L.lane.classList.toggle('fallen', v !== null && v <= -50);
+      const left = `${(Math.max(0, this.b * (1 + 0.35 * rel)) * 100).toFixed(2)}%`;
+      if (this.dots[i] && this.dots[i].style.left !== left) this.dots[i].style.left = left;
     });
+    this.stripFill.style.width = `${(this.b * 100).toFixed(2)}%`;
+  }
+
+  // "Your horse leads!" when the visitor's pick goes clear in 1st on the board. True when it shows.
+  leadMoment(now) {
+    const you = this.marks.you;
+    const leads = Boolean(you) && you === this.leaderLane;
+    const was = this.youLed;
+    this.youLed = leads;
+    if (!leads || was || this.phase !== 'run' || this.b < 0.03 || this.b > 0.97) return false;
+    if (now - this.lastLead <= LEAD_GAP_MS || !this.banner.hidden) return false;
+    this.lastLead = now;
+    this.moment('Your horse leads!', MOMENT_MS, 'lead');
+    return true;
+  }
+
+  updateSay(now, places, changed) {
+    const you = this.marks.you;
+    const yi = this.runners.findIndex((r) => r.lane === you);
+    const yours = yi < 0 ? ''
+      : this.disp[yi] === null ? ' Your pick has no price.'
+      : this.b > 0 && you === this.leaderLane ? ' That is your pick.'
+      : this.b > 0 && !this.level ? ` Your pick is ${f.ordinal(places[yi])}.`
+      : ` Your pick is #${you}.`;
+    let text;
+    if (this.b <= 0) text = `At the gate.${yours}`;
+    else if (this.leaderLane === null) text = `All level.${yours}`;
+    else {
+      const r = this.runners.find((x) => x.lane === this.leaderLane);
+      const who = `#${r.lane} ${r.symbol}`;
+      text = this.phase === 'post' ? `Past the post. ${who} is in front.${yours}` : `${who} leads.${yours}`;
+    }
+    if (text === this.sayText) return;
+    if (!changed && now - this.sayAt < SAY_GAP_MS) return;
+    this.sayText = text;
+    this.sayAt = now;
+    this.say.textContent = text;
   }
 }
