@@ -41,6 +41,9 @@ export function clock(ms) {
 
 export const timeUtc = (ms) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 export const dayUtc = (ms) => new Date(ms).toISOString().slice(0, 10);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The UTC day as '13 Dec', for the date rows in Recent races.
+export const dayLabel = (ms) => { const d = new Date(ms); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 
 export function ordinal(n) {
   if (!n) return '–';

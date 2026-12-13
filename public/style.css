@@ -474,6 +474,8 @@ body[data-screen='pick'] .cards { scroll-margin-bottom: 96px; }
 .history .when { color: var(--gold); font: 900 17px/1 var(--num); }
 .history .meta { color: var(--muted); font-size: 12.5px; }
 .history .sub { padding: 6px 0; }
+.history .day { padding: 8px 2px 0; color: var(--cream); font: 700 13px/1 var(--num); letter-spacing: .06em; text-transform: uppercase; }
+.history .day:first-child { padding-top: 0; }
 .how ul { display: grid; gap: 10px; margin: 8px 0 0; padding: 0; color: #dbe7de; list-style: none; }
 .how li { position: relative; padding-left: 22px; }
 .how li::before { content: ''; position: absolute; top: 5px; left: 0; width: 12px; height: 12px; border-radius: 3px; background: var(--gold); transform: rotate(45deg) scale(.75); }

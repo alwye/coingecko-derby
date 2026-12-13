@@ -1249,7 +1249,13 @@ function renderHistory(list) {
     ui.history.append(el('li', 'sub', 'Nothing yet.'));
     return;
   }
+  // The list is newest first; a date row goes before the first race of each UTC day.
+  let day = '';
   for (const x of list) {
+    if (f.dayLabel(x.bellAt) !== day) {
+      day = f.dayLabel(x.bellAt);
+      ui.history.append(el('li', 'sub day', day));
+    }
     const li = el('li');
     const a = el('a');
     a.href = `/race/${x.id}`;

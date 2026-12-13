@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pct, usd, signedUsd, ordinal, clock, soldFor, replayNextStep, noRaceText, noRecordText, testRaceNote } from '../public/format.js';
+import { pct, usd, signedUsd, ordinal, clock, soldFor, dayLabel, replayNextStep, noRaceText, noRecordText, testRaceNote } from '../public/format.js';
 
 test('percentages never show a signed zero', () => {
   assert.equal(pct(-0.04, 0), '0%');
@@ -24,6 +24,12 @@ test('ordinals and clock', () => {
   assert.equal(clock(180_000), '3:00');
   assert.equal(clock(59_001), '1:00');
   assert.equal(clock(-5), '0:00');
+});
+
+test('the date rows in Recent races give the UTC day', () => {
+  assert.equal(dayLabel(Date.UTC(2026, 11, 13, 10, 59)), '13 Dec');
+  assert.equal(dayLabel(Date.UTC(2026, 11, 6, 23, 59, 59)), '6 Dec');
+  assert.equal(dayLabel(Date.UTC(2027, 0, 1, 0, 0)), '1 Jan');
 });
 
 test('what a creator wallet made on its sales; no figure is not break-even', () => {
