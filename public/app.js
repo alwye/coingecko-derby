@@ -1,4 +1,5 @@
 import { Track, avatar, clothBadge, CLOTH, CLOTH_TEXT } from './track.js';
+import { ASSET_VERSION } from './stage.js';
 import { duelLine, winnerLine, finishValues, FINISH_HOLD_MS } from './view.js';
 import * as f from './format.js';
 
@@ -22,8 +23,11 @@ const GECKOTERMINAL = 'https://www.geckoterminal.com/solana/pools';
 const REPLAY_SPEED = 4;
 // A replay opens with the 3-2-1, so its bell comes this long after it starts.
 const PREROLL_MS = 3000;
-// The paddock gives way to the track this long before the bell, so the 3-2-1 plays on the stage.
-const TRACK_BEFORE_BELL_MS = 3500;
+// The paddock gives way to the track this long before the bell, so the 3-2-1 plays on a stage
+// that has already settled.
+const TRACK_BEFORE_BELL_MS = 5000;
+// The caller calls a new leader at most this often.
+const LEAD_CALL_GAP_MS = 3000;
 // The result screen comes this long after the official line goes up.
 const RESULT_AFTER_MS = 1600;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -61,7 +65,7 @@ const ui = {
   fieldTitle: $('#field-title'), fieldSub: $('#field-sub'), monkey: $('#monkey'), cards: $('#cards'),
   pickbar: $('#pickbar'), pickNow: $('#pick-now'), pickClock: $('#pick-clock'), justWatch: $('#just-watch'),
   result: $('#result'), stats: $('#stats'), record: $('#record'), history: $('#history'),
-  race: $('#race'), numbers: $('#numbers'), toast: $('#toast'),
+  race: $('#race'), field: $('#field'), numbers: $('#numbers'), toast: $('#toast'),
 };
 const track = new Track($('#track'), { board: $('#board'), strip: $('#strip') });
 
@@ -107,30 +111,24 @@ async function postJson(url, body) {
 
 // ---- race caller
 
+// Calls about who is in front come from the board as it shows (track.snapshot()), so the caller
+// never names a leader the board does not show. A lead call names no %: the board beside it
+// has the % as it moves. Calls about big moves come from the price frames.
 class Caller {
   constructor(race) {
     this.race = race;
     this.total = raceLength(race);
     this.leader = null;
+    this.leadAt = -Infinity;
     this.hist = [];
     this.said = new Set();
   }
+
+  // t: ms since the bell; pcts: the % change per runner in the latest price frame.
   sample(t, pcts) {
     const out = [];
     const say = (key, text) => { if (!this.said.has(key)) { this.said.add(key); out.push(text); } };
     const runners = this.race.runners;
-    let lead = -1;
-    pcts.forEach((p, i) => { if (p !== null && (lead < 0 || p > pcts[lead])) lead = i; });
-    // A page opened after the start joins the race with who leads, not the start.
-    if (t <= 10000) say('off', 'And they are off.');
-    else if (lead >= 0) say('off', `${label(runners[lead])} leads at ${f.pct(pcts[lead])}.`);
-    if (lead >= 0) {
-      if (this.leader === null) this.leader = lead;
-      else if (lead !== this.leader && t > 4000) {
-        this.leader = lead;
-        out.push(`${label(runners[lead])} takes the lead at ${f.pct(pcts[lead])}.`);
-      }
-    }
     this.hist.push({ t, pcts });
     while (this.hist.length > 1 && t - this.hist[0].t > 10000) this.hist.shift();
     const old = this.hist[0];
@@ -144,16 +142,46 @@ class Caller {
         if (d <= -8) say(`down${i}:${slot}`, `${label(runners[i])} is going backwards.`);
       });
     }
-    pcts.forEach((p, i) => { if (p !== null && p <= -50) say(`cliff${i}`, `${label(runners[i])} has fallen off a cliff, ${f.pct(p, 0)}.`); });
+    return out;
+  }
+
+  // t: ms since the bell; snap: track.snapshot(); now: performance.now(). A new leader is
+  // called when the board has put it on top, at most once every LEAD_CALL_GAP_MS.
+  board(t, snap, now) {
+    const out = [];
+    const say = (key, text) => { if (!this.said.has(key)) { this.said.add(key); out.push(text); } };
+    if (!(snap.b > 0) || snap.b >= 1) return out;
+    const runners = this.race.runners;
+    const lead = snap.leader === null ? -1 : runners.findIndex((r) => r.lane === snap.leader);
+    // A page opened after the start joins the race with who leads, not the start.
+    if (t <= 10000) say('off', 'And they are off.');
+    else if (lead >= 0) say('off', `${label(runners[lead])} leads.`);
+    if (lead >= 0) {
+      if (this.leader === null) { this.leader = lead; this.leadAt = now; }
+      else if (lead !== this.leader && t > 4000 && now - this.leadAt >= LEAD_CALL_GAP_MS) {
+        this.leader = lead;
+        this.leadAt = now;
+        out.push(`${label(runners[lead])} takes the lead.`);
+      }
+    }
+    snap.values.forEach((v, i) => { if (v !== null && v <= -50) say(`cliff${i}`, `${label(runners[i])} has fallen off a cliff, ${f.pct(v, 0)}.`); });
     const left = this.total - t;
     if (lead >= 0 && left <= 60000 && left > 20000 && this.total > 90000) {
-      const sorted = pcts.filter((p) => p !== null).sort((a, b) => b - a);
-      const margin = sorted.length > 1 ? sorted[0] - sorted[1] : 0;
+      const [a, b] = snap.order;
+      const margin = b !== undefined && snap.values[b] !== null ? snap.values[a] - snap.values[b] : 0;
       say('minute', `One minute to go. ${label(runners[lead])} leads by ${margin.toFixed(1)} points.`);
     }
     if (lead >= 0 && left <= 15000 && left > 0) say('final', `Into the last fifteen seconds. ${label(runners[lead])} in front.`);
     return out;
   }
+}
+
+// Past the post: the caller starts again with who is in front on the live board.
+function postCall() {
+  const snap = track.snapshot();
+  const r = snap.leader === null ? null : runnerAt(view.race, snap.leader);
+  clearCalls();
+  addCall(r ? `Past the post. ${label(r)} is in front.` : 'Past the post.');
 }
 
 function addCall(text) {
@@ -306,9 +334,11 @@ function officialLine(race) {
 // official line goes up once it has landed. The result screen follows. On a live race the
 // result comes in after the photo, so a banner says so.
 
+// On a replay the board holds the live % while the Photo finish banner shows. A live race had its
+// photo already, so its board eases at once. Everything official goes up in one frame, once the
+// board has landed: the board label, the banner, the clock, the chip and the caller line.
 function startFinish(from, live = false) {
-  view.finish = { from: from.slice(), at: performance.now(), official: false, officialAt: 0 };
-  if (live) track.moment('Official result', FINISH_HOLD_MS, 'official');
+  view.finish = { from: from.slice(), at: performance.now() - (live ? FINISH_HOLD_MS : 0), official: false, officialAt: 0, live };
 }
 
 function stepFinish(now) {
@@ -320,14 +350,23 @@ function stepFinish(now) {
     if (official && track.disp.every((v, i) => v === track.target[i])) {
       fin.official = true;
       fin.officialAt = now;
-      announce('result', officialLine(view.race));
+      track.flush();
+      if (!view.announced?.has('result')) {
+        clearCalls();
+        announce('result', officialLine(view.race));
+      }
+      if (fin.live) track.moment('Official result', FINISH_HOLD_MS, 'official');
       renderRace();
+      renderClock();
     }
   } else if (now - fin.officialAt >= RESULT_AFTER_MS) {
     view.showResult = true;
     renderRace();
   }
 }
+
+// A live race whose official result is in but not yet on the board: it still reads as the photo.
+const awaitingOfficial = () => view?.kind === 'live' && (state?.phase === 'photo' || !!(view.finish && !view.finish.official));
 
 // A live race that ended with no official result: the server called it off.
 const calledOff = () => view?.kind === 'live' && !view.race.result && state?.phase === 'idle';
@@ -345,11 +384,20 @@ function runIntro() {
   if (ms === null || view.done || view.finish) return;
   const intro = view.intro || (view.intro = { armed: ms > 0, last: null });
   if (!intro.armed) return;
-  const step = ms > 3000 ? null : ms > 2000 ? '3' : ms > 1000 ? '2' : ms > 0 ? '1' : ms > -1300 ? 'go' : 'over';
+  // A live race starts when the server rings the bell (bellAt), which can come a few seconds
+  // after the paddock ends. Until then the horses wait at the gate.
+  const live = view.kind === 'live';
+  const rung = !live || !!view.race.bellAt;
+  const since = live && rung ? serverNow() - view.race.bellAt : -ms;
+  const step = ms > 3000 ? null : ms > 2000 ? '3' : ms > 1000 ? '2' : ms > 0 ? '1'
+    : !rung ? (ms > -600 ? '1' : 'gate')
+    : since < 1300 ? 'go' : 'over';
   if (!step || step === intro.last) return;
   intro.last = step;
   if (step === 'go') track.moment('And they are off', 1300, 'go');
-  else if (step !== 'over') track.moment(step, 950, 'count');
+  else if (step === 'gate') track.moment('At the gate', 60_000, 'go');
+  else if (step === 'over') track.hideMoment();
+  else track.moment(step, 950, 'count');
 }
 
 // ---- state from the server
@@ -364,7 +412,10 @@ function onState(s) {
   if (liveRace && followLive) {
     if (!view || view.kind !== 'live' || view.race.id !== liveRace.id) startLive(liveRace);
     else mergeLive(liveRace);
-    if (s.phase === 'photo') announce('photo', 'Past the post. Reading the trades on Solana for the official result.');
+    if (s.phase === 'photo' && !view.announced.has('photo')) {
+      view.announced.add('photo');
+      postCall();
+    }
     if (s.phase === 'result' && view.race.result && prevPhase && prevPhase !== 'result') refreshPanels();
   } else if (s.phase === 'gathering' && followLive) {
     // The next race is being called: the track stays empty until its field is in.
@@ -406,6 +457,10 @@ function setScreen(next) {
   if (next === screen) return;
   screen = next;
   document.body.dataset.screen = next;
+  // Keyboard and screen-reader order follow the screen: the field first on the pick screen.
+  const main = ui.race.parentNode;
+  if (next === 'pick') { if (ui.field.nextElementSibling !== ui.race) main.insertBefore(ui.field, ui.race); }
+  else if (ui.field.nextElementSibling !== ui.numbers) main.insertBefore(ui.field, ui.numbers);
   // The new screen comes in at the top. A visitor reading the stats further down stays put.
   if (window.scrollY > 0 && window.scrollY + innerHeight / 2 < ui.numbers.offsetTop) window.scrollTo(0, 0);
 }
@@ -423,12 +478,14 @@ function renderRace() {
   if (phase === 'gathering') { status = 'Picking the field'; cls = 'paddock'; }
   else if (live && phase === 'paddock') { status = 'Paddock'; cls = 'paddock'; }
   else if (live && phase === 'running') { status = 'Live'; cls = 'live'; }
-  else if (live && phase === 'photo') { status = 'Photo finish'; cls = 'live'; }
+  else if (live && awaitingOfficial()) { status = 'Photo finish'; cls = 'live'; }
+  else if (live && calledOff()) { status = 'No result'; cls = 'void'; }
   else if (live && (phase === 'result' || phase === 'idle')) { status = 'Result'; cls = 'result'; }
   else if (view?.kind === 'replay') { status = `Replay ${REPLAY_SPEED}x`; cls = 'replay'; }
   ui.status.textContent = status;
   ui.status.className = `chip${cls ? ` chip-${cls}` : ''}`;
   ui.barRace.textContent = race ? raceName(race) : '';
+  document.body.dataset.kind = view?.kind || 'none';
 
   // call button
   const canWatchLive = !followLive && state?.race && ['paddock', 'running', 'photo'].includes(phase);
@@ -436,14 +493,27 @@ function renderRace() {
     ui.call.hidden = false;
     ui.call.disabled = false;
     ui.call.dataset.action = 'watch';
+    ui.call.dataset.text = 'Watch the live race';
     ui.call.textContent = 'Watch the live race';
   } else if (phase === 'idle') {
     ui.call.hidden = false;
     ui.call.disabled = !state.canCall;
     ui.call.dataset.action = 'call';
-    ui.call.textContent = state.canCall ? 'Call the next race'
-      : state.noCallReason === 'replay-only' ? 'Replays only: no API key on this server'
-      : 'No more races today';
+    // A phone gets the short text; the race line under the title says why.
+    const [full, short] = state.canCall ? ['Call the next race', 'Call the next race']
+      : state.noCallReason === 'replay-only' ? ['Replays only: no API key on this server', 'Replays only']
+      : ['No more races today', 'No more races today'];
+    if (ui.call.dataset.text !== full) {
+      ui.call.dataset.text = full;
+      ui.call.replaceChildren(el('span', 'call-full', full), el('span', 'call-short', short));
+    }
+  } else if (live && phase === 'result') {
+    // The next race can be called once this result closes.
+    ui.call.hidden = false;
+    ui.call.disabled = true;
+    ui.call.dataset.action = 'call';
+    ui.call.dataset.text = 'Call the next race';
+    ui.call.textContent = 'Call the next race';
   } else {
     ui.call.hidden = true;
   }
@@ -500,7 +570,7 @@ function renderRace() {
   track.setGallop((live && phase === 'running') || (view.kind === 'replay' && !view.done));
   track.setMarks({ favourite: race.favouriteLane, monkey: race.monkey.lane, you: yourPick(race) });
   // Live % come from the stream; the board says so until the official % have landed.
-  track.setNote(live && (phase === 'running' || phase === 'photo' || (view.finish && !view.finish.official)) ? 'Live, not official' : '');
+  track.setNote(live && (phase === 'running' || awaitingOfficial()) ? 'Live, not official' : '');
 }
 
 // The message on an empty stage: the next field being picked, a missing race, or no races yet.
@@ -517,22 +587,30 @@ function renderStageMsg() {
 
 function photoLine(race) {
   return race.photo?.lagSec > 20
-    ? `Photo finish. Waiting for each pool's trades on Solana to come through the API, which is running about ${race.photo.lagSec} s behind right now. If they don't arrive in time, the result uses feed prices.`
-    : 'Photo finish. Waiting for each pool\'s trades on Solana to come through the API.';
+    ? `Waiting for each pool's trades to come through the API, which is running about ${race.photo.lagSec} s behind right now. If they don't arrive in time, the result uses feed prices.`
+    : 'Waiting for each pool\'s trades to come through the API.';
 }
 
-// The strip under the stage while the server reads the trades for the official result.
+// The strip under the stage while the server reads the trades for the official result: one pip
+// per pool, filled as each is read.
 function renderWait() {
   const race = view?.race;
-  const on = view?.kind === 'live' && state?.phase === 'photo' && !race.result;
+  const on = view?.kind === 'live' && awaitingOfficial();
   ui.wait.hidden = !on;
   if (!on) return;
   const p = race.photo;
-  const head = p ? `Reading the trades on Solana: ${p.checked} of ${p.total}` : 'Reading the trades on Solana';
+  const total = p?.total || race.runners.length;
+  const checked = race.result ? total : p?.checked ?? 0;
+  const head = `Reading the trades on Solana: ${checked} of ${total}`;
   const line = photoLine(race);
   if (ui.wait.dataset.text === head + line) return;
   ui.wait.dataset.text = head + line;
-  ui.wait.replaceChildren(el('b', null, head), el('span', null, line));
+  const pips = el('span', 'pips');
+  pips.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < total; i++) pips.append(el('i', i < checked ? 'on' : null));
+  const top = el('span', 'wait-head');
+  top.append(el('b', null, head), pips);
+  ui.wait.replaceChildren(top, el('span', 'wait-line', line));
 }
 
 // Your pick against the Monkey's, under the board.
@@ -549,10 +627,17 @@ function renderDuel() {
   const monkey = race.monkey.lane;
   const d = duelLine({ pick, monkey, lanes, places: snap.places, values: snap.values, b: snap.b });
   const at = (lane) => snap.labels[lanes.indexOf(lane)] ?? '–';
-  const key = [race.id, pick, pick ? at(pick) : '', at(monkey), d.text].join('|');
+  // Replays take no picks: the visitor's side says where picks happen instead.
+  const closed = view.kind === 'replay' && !pick;
+  const key = [race.id, pick, closed, pick ? at(pick) : '', at(monkey), d.text].join('|');
   if (key === duelKey) return;
   duelKey = key;
   const side = (cls, who, lane) => {
+    if (cls === 'duel-you' && closed) {
+      const c = el('div', 'duel-side duel-you duel-closed');
+      c.append(el('span', 'duel-who', who), el('span', 'duel-closed-text', 'Picks open in the live paddock'));
+      return c;
+    }
     const s = el('div', `duel-side ${cls}`);
     s.append(el('span', 'duel-who', who), el('span', 'duel-place', lane ? at(lane) : '–'));
     const h = el('span', 'duel-horse');
@@ -605,7 +690,7 @@ function portrait(lane) {
   const img = new Image(340, 280);
   img.alt = '';
   img.decoding = 'async';
-  img.src = `/assets/sprites/portrait-${lane}.webp`;
+  img.src = `/assets/sprites/portrait-${lane}.webp?v=${ASSET_VERSION}`;
   // No portrait: the card keeps its number on the turf.
   img.addEventListener('error', () => img.remove());
   return img;
@@ -667,6 +752,7 @@ function card(r, race, { pickable, picked }) {
   if (pickable) {
     const b = el('button', `btn ${picked ? 'btn-ghost' : 'btn-gold'}`, picked ? 'Your pick' : `Pick #${r.lane}`);
     b.type = 'button';
+    b.setAttribute('aria-label', picked ? `Your pick, #${r.lane} ${r.symbol}` : `Pick #${r.lane} ${r.symbol}`);
     b.addEventListener('click', () => doPick(r.lane));
     foot.append(b);
   }
@@ -730,7 +816,10 @@ function renderCards() {
   if (key !== cardsKey) {
     cardsKey = key;
     crowdEls = new Map();
+    // A pick rebuilds the cards; keyboard focus moves to the picked card's button.
+    const hadFocus = ui.cards.contains(document.activeElement);
     ui.cards.replaceChildren(...race.runners.map((r) => card(r, race, { pickable, picked: mine === r.lane })));
+    if (hadFocus) ui.cards.querySelector('.card.picked .btn')?.focus({ preventScroll: true });
     renderMonkey(race);
   }
   for (const r of race.runners) {
@@ -755,7 +844,14 @@ function renderPickbar(race, mine) {
   } else {
     ui.pickNow.replaceChildren('Picks close at the bell');
   }
-  ui.justWatch.textContent = mine ? 'Watch the race' : 'Just watch';
+  renderJustWatch(mine);
+}
+
+// The bar's button goes to the stage, or back to the cards once the stage is in view.
+let stageInView = false;
+function renderJustWatch(mine = view?.race ? yourPick(view.race) : null) {
+  const text = stageInView ? 'Back to the cards' : mine ? 'Watch the race' : 'Just watch';
+  if (ui.justWatch.textContent !== text) ui.justWatch.textContent = text;
 }
 
 // The bar fades out and lets taps through while a Pick button is under it, so it never covers one.
@@ -816,17 +912,21 @@ function marksOf(race, lane, mine) {
   return marks;
 }
 
-// Top three on the podium. Runners on the same place share a step.
+// Top three on the podium. Runners on the same place share one wide step, each at full size,
+// so a dead heat for 1st shows two winners on a double gold step. Three steps go 2nd, 1st, 3rd;
+// fewer go in place order.
 function podium(race) {
   const res = race.result;
+  const groups = [...new Set(res.runners.map((x) => x.place).filter((p) => p && p <= 3))].sort((a, b) => a - b)
+    .map((place) => ({ place, xs: res.runners.filter((x) => x.place === place).sort((a, b) => a.lane - b.lane) }));
+  const order = groups.length === 3 ? [groups[1], groups[0], groups[2]] : groups;
   const box = el('div', 'podium');
-  for (const place of [2, 1, 3]) {
-    const xs = res.runners.filter((x) => x.place === place).sort((a, b) => a.lane - b.lane);
+  box.style.setProperty('--cols', order.map((g) => `${g.xs.length * (g.place === 1 ? 1.15 : 1)}fr`).join(' '));
+  for (const { place, xs } of order) {
     const step = el('div', `step s${place}`);
-    box.append(step);
-    if (!xs.length) continue;
-    const horses = el('div', `step-horses${xs.length > 1 ? ' many' : ''}`);
+    step.style.setProperty('--m', xs.length);
     const who = el('div', 'step-who');
+    const horses = el('div', 'step-horses');
     for (const x of xs) {
       const r = runnerAt(race, x.lane);
       horses.append(portrait(r.lane));
@@ -836,25 +936,32 @@ function podium(race) {
     }
     const block = el('div', 'step-block');
     block.append(f.ordinal(place), el('small', null, f.pct(xs[0].pct)));
-    step.append(horses, who, block);
+    step.append(who, horses, block);
+    box.append(step);
   }
   return box;
 }
 
-// The winner card: the official % of the winning horse, and where the prices came from.
-function winnerCard(race) {
+// The winner card: the winner's portrait, its official %, where the prices came from, and Share.
+function winnerCard(race, share) {
   const w = winnerLine(race);
   const box = el('div', 'winner');
   if (!w) return box;
-  box.append(el('span', 'winner-head', w.heading));
+  const pics = el('div', `winner-art${w.lanes.length > 1 ? ' many' : ''}`);
+  for (const lane of w.lanes) pics.append(portrait(lane));
+  box.append(pics);
+  const text = el('div', 'winner-text');
+  text.append(el('span', 'winner-head', w.heading));
   for (const lane of w.lanes) {
     const r = runnerAt(race, lane);
     const who = el('div', 'winner-who');
     who.append(clothBadge(lane), avatar(r, 'md'), el('span', 'winner-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)));
-    box.append(who);
+    text.append(who);
   }
-  box.append(el('div', `winner-pct ${pctClass(w.pct)}`, f.pct(w.pct)));
-  box.append(el('p', 'winner-line', w.line));
+  text.append(el('div', `winner-pct ${pctClass(w.pct)}`, f.pct(w.pct)));
+  text.append(el('p', 'winner-line', w.line));
+  if (share) text.append(share);
+  box.append(text);
   return box;
 }
 
@@ -875,8 +982,10 @@ function verdictBox(race, mine) {
   lines.push([m, finished("The Monkey's pick", m)]);
   lines.push([res.favouriteLane, finished('The form favourite', res.favouriteLane)]);
   if (res.crowdLane) lines.push([res.crowdLane, finished(`The crowd's pick (${f.plural(res.pickCount, 'pick')})`, res.crowdLane)]);
-  // With no verdict, the first line leads.
-  const stamp = el('p', `stamp${verdict === 'You beat the Monkey.' ? '' : ' lost'}`);
+  // With no verdict, the first line leads. The trophy is for a win over the Monkey, the Monkey
+  // for its win; anything else gets the flag.
+  const tone = verdict === 'You beat the Monkey.' ? '' : verdict === 'The Monkey wins this one.' ? ' lost' : ' even';
+  const stamp = el('p', `stamp${tone}`);
   const icon = el('span', 'stamp-icon');
   icon.setAttribute('aria-hidden', 'true');
   stamp.append(icon, el('b', null, verdict || lines[0][1]));
@@ -936,10 +1045,14 @@ function renderResult() {
   const mine = yourPick(race);
   const why = res ? null : state?.notice || null;
   const key = JSON.stringify([race.id, view.kind, mine, !!res, why]);
-  if (key === resultKey) return;
+  const note = () => {
+    const n = ui.result.querySelector('.next-note');
+    if (n) n.hidden = !(view.kind === 'live' && state?.phase === 'result');
+  };
+  if (key === resultKey) return note();
   resultKey = key;
 
-  const box = el('div', 'result-card');
+  const box = el('div', `result-card${res ? '' : ' void'}`);
   const ribbon = el('div', 'ribbon');
   const h = el('h2', null, res ? 'Official result' : 'No official result');
   h.id = 'result-title';
@@ -955,24 +1068,26 @@ function renderResult() {
     return;
   }
   box.append(el('p', 'result-void', officialLine(race)));
-  box.append(el('p', 'result-sub', 'Each price is a Solana trade, linked, unless marked feed price. For each end the server takes the last few trades before the bell or the finish and uses the one nearest their median price.'));
-  const top = el('div', 'result-top');
-  top.append(podium(race), winnerCard(race));
-  box.append(top, verdictBox(race, mine), placings(race, mine));
-
-  const actions = el('div', 'result-actions');
-  const share = el('button', 'btn btn-ghost', 'Share');
+  const share = el('button', 'btn btn-gold btn-share', 'Share this result');
   share.type = 'button';
   share.addEventListener('click', () => shareResult(race));
-  actions.append(share);
+  const top = el('div', 'result-top');
+  top.append(podium(race), winnerCard(race, share));
+  box.append(top, verdictBox(race, mine), placings(race, mine));
+  box.append(el('p', 'result-sub', 'Each price is a Solana trade, linked, unless marked feed price. For each end the server takes the last few trades before the bell or the finish and uses the one nearest their median price.'));
+
+  const actions = el('div', 'result-actions');
   if (view.kind === 'replay') {
-    const again = el('button', 'btn btn-gold', 'Watch again');
+    const again = el('button', 'btn btn-ghost', 'Watch again');
     again.type = 'button';
     again.addEventListener('click', replayAgain);
     actions.append(again);
+  } else {
+    actions.append(el('p', 'next-note', 'You can call the next race once this result closes.'));
   }
   box.append(actions);
   ui.result.replaceChildren(box);
+  note();
 }
 
 // Share: the text and the race's own link. Falls back to the clipboard.
@@ -1022,15 +1137,18 @@ function renderClock() {
       small = 'to go';
       urgent = race.finishAt - serverNow() < 15000;
     }
-    else if (phase === 'photo') {
+    else if (awaitingOfficial()) {
       const p = race.photo;
+      const total = p?.total || race.runners.length;
       big = 'Photo';
-      small = p ? `reading the chain ${p.checked}/${p.total}` : 'reading the chain';
+      small = `trades ${race.result ? total : p?.checked ?? 0} of ${total}`;
     }
+    else if (calledOff()) { big = 'Void'; small = 'no result'; }
     else { big = 'Final'; small = 'official'; }
   } else if (view?.kind === 'replay') {
     const t = Math.max(0, (performance.now() - view.started) * REPLAY_SPEED);
-    big = view.done ? 'Final' : f.clock(raceLength(view.race) - t);
+    // The clock reads Final once the official % are on the board.
+    big = view.finish?.official || view.showResult ? 'Final' : view.done ? f.clock(0) : f.clock(raceLength(view.race) - t);
     small = 'replay';
     urgent = !view.done && t > 0 && raceLength(view.race) - t < 15000;
   }
@@ -1048,6 +1166,18 @@ function renderClock() {
   ui.clock.replaceChildren(icon, el('span', 'clock-big', big), el('span', 'clock-small', small));
 }
 
+// The caller's calls about who is in front, from the board, four times a second.
+let lastBoardCall = 0;
+function callBoard(now) {
+  if (!view || view.finish || now - lastBoardCall < 250) return;
+  lastBoardCall = now;
+  const snap = track.snapshot();
+  if (snap.phase !== 'run') return;
+  const t = view.kind === 'live' ? (view.race.bellAt ? serverNow() - view.race.bellAt : null) : (now - view.started) * REPLAY_SPEED;
+  if (t === null) return;
+  for (const line of view.caller.board(t, snap, now)) addCall(line);
+}
+
 let lastSlow = 0;
 function tick() {
   const now = performance.now();
@@ -1057,6 +1187,7 @@ function tick() {
     if (t >= raceLength(race)) {
       view.done = true;
       startFinish(interp(view.frames, raceLength(race)) || race.runners.map(() => 0));
+      postCall();
       renderRace();
     } else if (t >= 0) {
       const p = interp(view.frames, t);
@@ -1068,6 +1199,7 @@ function tick() {
       }
     }
   }
+  callBoard(now);
   stepFinish(now);
   runIntro();
   if (screenFor() !== screen) renderRace();
@@ -1133,7 +1265,9 @@ function renderHistory(list) {
     a.href = `/race/${x.id}`;
     a.append(el('span', 'when', f.timeUtc(x.bellAt).replace(' UTC', '')));
     const w = x.winners?.length ? x.winners : x.winner ? [x.winner] : [];
-    a.append(el('span', null, w.length > 1 ? `Dead heat: ${w.map((y) => y.symbol).join(', ')}` : w.length ? `${w[0].symbol} won, ${f.pct(w[0].pct, 0)}` : 'No winner'));
+    // Fields often hold two tokens with the same symbol, so the lane goes with it.
+    const who = (y) => `${y.symbol} (#${y.lane})`;
+    a.append(el('span', null, w.length > 1 ? `Dead heat: ${w.map(who).join(', ')}` : w.length ? `${who(w[0])} won, ${f.pct(w[0].pct, 0)}` : 'No winner'));
     const test = f.testRaceNote(Math.round((x.finishAt - x.bellAt) / 1000), state?.settings?.raceSeconds);
     a.append(el('span', 'meta', `${test}form ${f.ordinal(x.favourite.place)} · Monkey ${f.ordinal(x.monkey.place)}`));
     li.append(a);
@@ -1193,8 +1327,13 @@ ui.call.addEventListener('click', async () => {
 });
 
 ui.justWatch.addEventListener('click', () => {
-  ui.race.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
+  const to = stageInView ? ui.field : ui.race;
+  to.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
 });
+new IntersectionObserver(([e]) => {
+  stageInView = e.isIntersecting;
+  renderJustWatch();
+}, { threshold: 0.5 }).observe($('#track'));
 
 // ---- start
 
