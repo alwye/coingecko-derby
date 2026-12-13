@@ -40,7 +40,7 @@ Powered by [Coingecko API](https://www.coingecko.com/en/api/). The Monkey's pick
 
 ## Run it
 
-Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on the Analyst plan or above. There are no npm dependencies and no build step.
+Your own copy needs Node 22.4 or later (tested on 22.23 and 26.11) and, for live races, a Coingecko API key on the Analyst plan or above. There are no npm dependencies and no build step.
 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
@@ -52,7 +52,7 @@ npm start              # open http://127.0.0.1:3000
 
 Press **Call the next race**. The paddock opens a few seconds later, the bell goes after 60 seconds and the finish 3 minutes after that. The official result follows between 15 seconds and about 3 minutes after the finish, depending on how far behind the trade API is.
 
-**Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. The free Long Tail Analyst key should work. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
+**Live races on your own copy need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. The free Long Tail Analyst key should work. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
 
 **To watch the 28 races in `docs/races/` without a paid key,** open one on the hosted site, for example https://derby.darkarbs.com/race/20261213-071900-5819, or run:
 
@@ -62,7 +62,7 @@ npm run replay   # open http://127.0.0.1:3000/race/20261213-071900-5819
 
 It copies the races into `data/races/`, keeping any race already there, and starts the server with the placeholder key `replay-only`. A key in `.env` or the shell is not used. With that value the server starts no new races and makes no API calls. The button reads "Replays only: no API key on this server". Replays, the stats panel and the race list work. The same placeholder works by hand: `COINGECKO_API_KEY=replay-only npm start` shows the races already in `data/races/`, and if there are none, the page and the server log say to start with `npm run replay`. With a real key, copying `docs/races/*.json` into `data/races/` adds the 28 races to your stats.
 
-With Docker (not yet tested on a host: the image has not been built yet). On its first start the container copies the 28 races in `docs/races/` into the empty volume:
+With Docker (not tested yet: the image has not been built). On its first start the container copies the 28 races in `docs/races/` into the empty volume:
 
 ```sh
 docker build -t long-tail-derby .
@@ -130,7 +130,7 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 - In race `20261206-042844-b376` the live prices of all eight runners did not change from 12 s to 70 s after the bell, so the horses held still in that stretch. The cause was not checked.
 - Token info gave no holder count and a creator holding of 0% for all 32 runners on 6 Dec. On 13 Dec it gave a holder count for 48 of the 192 runners. That day the creator held none for 136 runners and some for 17. For the 39 Meteora DAMM v2 runners token info named no creator. A card with no holder count has no holder line. "Creator holds none" makes the creator part of the form score 0, and "Creator unknown" makes it 0.5.
 - Cards flag 8 or more trades per wallet in the last hour. 49 of the 224 recorded runners had that flag. The one-sided-flow rule drops pools where one side outnumbers the other ten to one.
-- No one has picked a horse in the 28 recorded races, so the crowd's pick and the player stats are empty. A test click by the screenshot script (#3 in race `20261206-042844-b376`) was removed from that race's file on 12 Dec 2026. Places and prices are unchanged.
+- No one picked a horse in the 28 recorded races, so their crowd's pick is empty and they add nothing to the player stats. A test click by the screenshot script (#3 in race `20261206-042844-b376`) was removed from that race's file on 12 Dec 2026. Places and prices are unchanged.
 - Ages are pool ages. A token can be older than its pool, for example after it moves from pump.fun to PumpSwap.
 - Picks are anonymous: a random id in the browser's local storage. No accounts, no wallets, no money. Nothing here is advice.
 - A race runs in one server process. Run one instance.
@@ -149,7 +149,7 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 ## Deploy
 
-Not yet tested on a host. The `Dockerfile`, `docker-entrypoint.sh` and `fly.toml` have not been built or run yet; the first deploy is their first test.
+The `Dockerfile`, `docker-entrypoint.sh` and `fly.toml` have not been built or run yet; the first deploy with them is their first test.
 
 The app runs as one container with one volume.
 
