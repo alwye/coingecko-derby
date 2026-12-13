@@ -186,9 +186,23 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 - `src/server.js` serves the JSON API and server-sent events.
 - `src/static.js` serves the files in `public/` from memory, gzipped where that helps, with the security headers.
 - `public/` is the page: plain HTML, CSS and JavaScript, no build step.
+- `public/app.js` follows the server's state and picks the screen for each phase: the pick screen in the paddock, the race, then the result.
 - `public/view.js` holds the race screen's rules: places, where each horse stands, the board's order and the pins. `public/stage.js` draws the track in a canvas from the sprites in `public/assets/`, and `public/track.js` puts the stage and the board on the page.
 - `tools/sprites/` renders the sprites from 3D models (see its README). The models are not in the repo.
 
 ## Licence
 
 MIT
+
+## Credits
+
+The horses, jockeys and racecourse are drawn from free 3D models. Only the rendered images are in this repo; tools/sprites makes them.
+
+- Horse, and the Man model used for the jockeys and the crowd: Quaternius, CC0 1.0 (https://poly.pizza/m/qvTrSG9pZF, https://poly.pizza/m/HMnuH5geEG)
+- Grandstands, trees, rail and finish flag: Kenney, Racing Kit, CC0 1.0 (https://kenney.nl/assets/racing-kit)
+- Clouds: Kenney, Background Elements Remastered, CC0 1.0 (https://kenney.nl/assets/background-elements-remastered)
+- Icons: Lorc and Delapouite, game-icons.net, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Background removed and colour changed.
+- Fonts: Lilita One by Juan Montoreano and Barlow Condensed by Jeremy Tribby, SIL Open Font License 1.1, unchanged
+- Sprites rendered with three.js (MIT)
+
+Every file, its source and licence: public/assets/ASSETS.md
