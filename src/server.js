@@ -8,6 +8,7 @@ import { Store, isRaceId } from './store.js';
 import { RaceEngine, UserError } from './race.js';
 import { sha256Hex, clientIp } from './util.js';
 import { createStatic, SECURITY } from './static.js';
+import { allowFor, EVENT_HEADERS, RACE_PATH } from './routes.js';
 
 try {
   assertConfig();
@@ -24,8 +25,8 @@ const engine = new RaceEngine(store);
 
 // ---- helpers
 
-function json(res, status, body) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY });
+function json(res, status, body, headers = {}) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY, ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -129,12 +130,7 @@ function events(req, res, ip) {
   const open = streamsByIp.get(ip) || 0;
   if (open >= MAX_STREAMS_PER_IP) return json(res, 429, { error: 'Too many open pages from this address.' });
   streamsByIp.set(ip, open + 1);
-  res.writeHead(200, {
-    'content-type': 'text/event-stream',
-    'cache-control': 'no-store',
-    connection: 'keep-alive',
-    'x-accel-buffering': 'no',
-  });
+  res.writeHead(200, EVENT_HEADERS);
   res.write('retry: 3000\n\n');
   res.write(`event: state\ndata: ${JSON.stringify(engine.publicState())}\n\n`);
   clients.add(res);
@@ -190,8 +186,8 @@ async function route(req, res) {
 
   if (req.method === 'GET' && p === '/api/races') return json(res, 200, { races: store.latest(30) });
 
-  if (req.method === 'GET' && p.startsWith('/api/races/')) {
-    const id = p.slice('/api/races/'.length);
+  if (req.method === 'GET' && p.startsWith(RACE_PATH)) {
+    const id = p.slice(RACE_PATH.length);
     const race = id === 'latest' ? (store.index[0] && store.get(store.index[0].id)) : isRaceId(id) && store.get(id);
     return race ? json(res, 200, publicRace(race)) : json(res, 404, { error: 'Race not found.' });
   }
@@ -203,7 +199,7 @@ async function route(req, res) {
   }
 
   if (req.method === 'GET' || req.method === 'HEAD') return site.serve(req, res, p);
-  return json(res, 405, { error: 'Method not allowed.' });
+  return json(res, 405, { error: 'Method not allowed.' }, { allow: allowFor(p) });
 }
 
 const server = http.createServer((req, res) => {

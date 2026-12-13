@@ -45,7 +45,7 @@ Your own copy needs Node 22.4 or later (tested on 22.23 and 26.11) and, for live
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 103 tests, no key, no network
+npm test               # 106 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -137,13 +137,13 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 ## Tests
 
-`npm test` runs 103 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
+`npm test` runs 106 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
 
 - settlement: reference trades, waiting for the trade API, the feed-price fallback, trade counts, placings and dead heats
 - the field rules, the form score, the Monkey's draw and the name filter
 - stats, player records and the daily race count across restarts
 - the page's text: number formatting, next-step lines, replay-only mode, the key messages and the attribution wording
-- the server: the visitor's address behind a proxy and on Fly.io, static files and security headers, the Docker entrypoint's first-start copy, `npm run replay`
+- the server: the visitor's address behind a proxy and on Fly.io, static files and security headers, the methods each API path takes, the Docker entrypoint's first-start copy, `npm run replay`
 - the race screen's rules, played over every frame of the recorded races
 - the asset rules: licences, sheet layout, no 3D model files, first-visit bytes, asset versions
 
@@ -205,6 +205,7 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 - `src/cg.js` is the Coingecko client: pacing, retries and the credit count.
 - `src/store.js` saves races and computes the stats.
 - `src/server.js` serves the JSON API and server-sent events.
+- `src/routes.js` lists the methods each API path takes, for the `Allow` header of a 405, and the event stream's headers.
 - `src/replay.js` is `npm run replay`: it copies the recorded races into the data folder and starts the server with no key.
 - `src/static.js` serves the files in `public/` from memory, gzipped where that helps, with the security headers.
 - `public/` is the page: plain HTML, CSS and JavaScript, no build step.
