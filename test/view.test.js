@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, declutterPins, duelLine,
+  placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, declutterPins, pinsFitBeside, duelLine,
   winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, MAX_LAG_MS, CLEAR_GAP, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
@@ -451,6 +451,24 @@ test('declutterPins: on every recorded race, kept pins never overlap and YOU and
   // The races bunch up enough to exercise both rules.
   assert.ok(hidden > 100, `hidden ${hidden}`);
   assert.ok(lifted > 100, `lifted ${lifted}`);
+});
+
+test('pinsFitBeside: a column of pins at the gate fits; overlaps, cloths and the edge do not', () => {
+  const pin = (lane, y, w = 22) => ({ lane, x: 300, y, w, h: 22 });
+  const column = [1, 2, 3, 4].map((lane) => pin(lane, 100 + lane * 40));
+  assert.equal(pinsFitBeside(column, [], { width: 400 }), true);
+  // Two lanes 20 px apart: the pins touch.
+  assert.equal(pinsFitBeside([pin(1, 100), pin(2, 120)], [], { width: 400 }), false);
+  // The leader's crown reaches into the pin above it.
+  assert.equal(pinsFitBeside([pin(1, 100), pin(2, 126)], [], { width: 400 }), true);
+  assert.equal(pinsFitBeside([pin(1, 100), pin(2, 126)], [], { width: 400, leader: 2, crownH: 10 }), false);
+  // Off the right edge, or over the top of the stage.
+  assert.equal(pinsFitBeside([pin(1, 100, 90)], [], { width: 380 }), false);
+  assert.equal(pinsFitBeside([pin(1, 100)], [], { width: 400, leader: 1, crownH: 120 }), false);
+  // Over another horse's cloth, but not its own.
+  const cloth = (lane) => ({ lane, x: 310, y: 105, w: 20, h: 10 });
+  assert.equal(pinsFitBeside([pin(1, 100)], [cloth(1)], { width: 400 }), true);
+  assert.equal(pinsFitBeside([pin(1, 100)], [cloth(2)], { width: 400 }), false);
 });
 
 test('declutterPins: a heap of pins', () => {

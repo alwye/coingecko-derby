@@ -1,7 +1,7 @@
 // The race stage: a side-on racecourse drawn in a 2D canvas. Horses, jockeys, stands and trees
 // are images rendered from 3D models (tools/sprites). Where each horse stands comes from
 // view.js, so the order on the track is the order on the board.
-import { noseTargets, holdToBoard, finishLineX, leaderX, declutterPins } from './view.js';
+import { noseTargets, holdToBoard, finishLineX, leaderX, declutterPins, pinsFitBeside } from './view.js';
 
 // Saddle cloth colours used in American racing, lanes 1 to 8.
 export const CLOTH = ['#d62828', '#f4f4f0', '#1d4ed8', '#facc15', '#15803d', '#111111', '#f97316', '#ec4899'];
@@ -641,7 +641,8 @@ export class Stage {
   }
 
   // Number pins over the horses, with YOU and the Monkey's badge beside them. view.js decides
-  // which pins show and how far each one lifts; a stem ties each pin to its own horse.
+  // which pins show and how far each one lifts; a stem ties each pin to its own horse. While the
+  // horses stand in one column (the gate), each pin goes in front of its horse's nose if all fit.
   drawPins(leadIndex) {
     const g = this.g, L = this.L, st = this.st;
     this.pins = [];
@@ -666,7 +667,20 @@ export class Stage {
       extra.push({ i, lane, a, left, mw });
     }
     const leader = leadIndex >= 0 ? this.runners[leadIndex].lane : null;
-    const { pins } = declutterPins(boxes, cloths, { you: marks.you, monkey: marks.monkey, leader, crownH: L.crown });
+    const xs = extra.map((e) => this.x[e.i]);
+    let beside = null;
+    if (xs.length && Math.max(...xs) - Math.min(...xs) < pw) {
+      const sgap = this.phone ? 5 : 8;
+      beside = extra.map((e) => {
+        const nx = this.x[e.i];
+        const cy = e.a.hy + (L.laneY[e.i] - e.a.hy) * 0.3;
+        return { lane: e.lane, x: nx + sgap, y: Math.round(cy - ph / 2), w: pw + e.mw, h: ph, nose: nx };
+      });
+      if (!pinsFitBeside(beside, cloths, { leader, crownH: L.crown, width: this.w - 4 })) beside = null;
+    }
+    const pins = beside
+      ? beside.map((p) => ({ ...p, show: true, lift: 0 }))
+      : declutterPins(boxes, cloths, { you: marks.you, monkey: marks.monkey, leader, crownH: L.crown }).pins;
     let crown = null;
     pins.forEach((p, k) => {
       const e = extra[k];
@@ -674,14 +688,16 @@ export class Stage {
       this.pins.push(out);
       if (!p.show) return;
       sky = Math.min(sky, p.y - (p.lane === leader ? L.crown : 0));
-      const px = e.left ? p.x + e.mw : p.x;
+      const left = !beside && e.left;
+      const px = left ? p.x + e.mw : p.x;
       const cx = px + pw / 2;
       if (p.lane === leader) crown = { x: cx, y: p.y };
-      // stem down to the jockey's head
+      // stem to the horse: down to the jockey's head, or back to the nose at the gate
+      const stem = beside ? [p.nose - 2, p.y + ph / 2, px, p.y + ph / 2] : [cx, p.y + ph, cx, e.a.hy - 1];
       g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 4; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(cx, p.y + ph); g.lineTo(cx, e.a.hy - 1); g.stroke();
+      g.beginPath(); g.moveTo(stem[0], stem[1]); g.lineTo(stem[2], stem[3]); g.stroke();
       g.strokeStyle = '#ffffff'; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(cx, p.y + ph); g.lineTo(cx, e.a.hy - 1); g.stroke();
+      g.beginPath(); g.moveTo(stem[0], stem[1]); g.lineTo(stem[2], stem[3]); g.stroke();
       const k2 = clothOf(p.lane);
       g.fillStyle = 'rgba(0,0,0,0.35)'; this.rr(px + 1, p.y + 2, pw, ph, 5); g.fill();
       g.fillStyle = '#ffffff'; this.rr(px - 1.5, p.y - 1.5, pw + 3, ph + 3, 6); g.fill();
@@ -690,7 +706,7 @@ export class Stage {
       g.font = `900 ${L.pinFont}px ${PIN_FONT}`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(String(p.lane), cx, p.y + ph / 2 + 1);
-      let mx = e.left ? p.x : px + pw + gap;
+      let mx = left ? p.x : px + pw + gap;
       if (marks.monkey === p.lane) {
         if (this.monkeyBadge) g.drawImage(this.monkeyBadge, mx, p.y, ph, ph);
         else { g.fillStyle = '#7a4a22'; g.beginPath(); g.arc(mx + ph / 2, p.y + ph / 2, ph / 2, 0, Math.PI * 2); g.fill(); }

@@ -179,6 +179,22 @@ export function declutterPins(pins, cloths, { you = null, monkey = null, leader 
   return { pins: out, crown: lead ? { lane: leader, x: lead.x + lead.w / 2, y: lead.y } : null };
 }
 
+// At the gate the horses stand in one column. Pins lifted straight up would stack above the pack
+// with their stems through every horse, so there each pin may go in front of its own horse's
+// nose instead, level with its head. pins: the boxes in that spot, { lane, x, y, w, h }; cloths
+// as above. True when they can all go there: none leaves the stage (0 to width, below 0), none
+// covers another horse's cloth, and no two come within gap px (the leader's box includes its crown).
+export function pinsFitBeside(pins, cloths, { leader = null, crownH = 0, width = Infinity, gap = 2 } = {}) {
+  const box = (p) => (p.lane === leader ? { ...p, y: p.y - crownH, h: p.h + crownH } : p);
+  const grow = (b) => ({ x: b.x - gap, y: b.y - gap, w: b.w + gap * 2, h: b.h + gap * 2 });
+  return pins.every((p, a) => {
+    const b = box(p);
+    if (b.x < 0 || b.y < 0 || b.x + b.w > width) return false;
+    if (cloths.some((c) => c.lane !== p.lane && meets(b, c))) return false;
+    return pins.every((q, k) => k <= a || !meets(grow(b), box(q)));
+  });
+}
+
 // ---- the duel box: your pick against the Monkey's
 
 // The line under both places. lanes[i], places[i] and values[i] are runner i's lane, board place
