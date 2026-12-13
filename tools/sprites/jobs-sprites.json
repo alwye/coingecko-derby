@@ -1,0 +1,91 @@
+[
+  {
+    "fn": "sheets",
+    "outDir": "public/assets/sprites",
+    "opts": {
+      "w": 384,
+      "h": 240,
+      "frames": 10,
+      "lanes": [0, 1, 2, 3, 4, 5, 6, 7],
+      "q": 0.84,
+      "shadowSheet": "gallop-shadow",
+      "shadowQ": 0.84,
+      "base": {
+        "riderBone": "Torso3",
+        "reins": true,
+        "riderYaw": 1.5708,
+        "riderH": 1.15,
+        "riderOff": [0.05, -0.18, 0],
+        "cloth": {"size": [0.58, 0.42, 0.62], "off": [-0.2, -0.08, 0]},
+        "numeral": {"size": 150},
+        "pose": {
+          "Abdomen": [0.7, 0, 0],
+          "Torso": [0.4, 0, 0],
+          "Neck": [-0.8, 0, 0],
+          "UpperLeg.L": [0, 0, -0.5],
+          "UpperLeg.R": [0, 0, 0.5],
+          "UpperArm.L": [-1.4, 0, -0.5],
+          "UpperArm.R": [-1.4, 0, 0.5],
+          "LowerArm.L": [-0.8, 0, 0],
+          "LowerArm.R": [-0.8, 0, 0]
+        },
+        "elev": 18,
+        "yaw": 0,
+        "viewW": 3.82,
+        "target": [0.12, 1.0, 0],
+        "sunPos": [-3, 14, 5],
+        "shadow": 0.34,
+        "outline": 2,
+        "outlineA": 1,
+        "edge": "premul",
+        "rim": {"color": "#fff4e6", "strength": 0.35, "power": 2.5},
+        "bakeShadow": false
+      }
+    }
+  },
+  {
+    "fn": "sheets",
+    "outDir": "public/assets/sprites",
+    "opts": {
+      "prefix": "portrait",
+      "w": 340,
+      "h": 280,
+      "frames": 1,
+      "lanes": [0, 1, 2, 3, 4, 5, 6, 7],
+      "q": 0.88,
+      "base": {
+        "riderBone": "Torso3",
+        "reins": true,
+        "riderYaw": 1.5708,
+        "riderH": 1.12,
+        "riderOff": [0.0, -0.15, 0],
+        "cloth": {"size": [0.58, 0.42, 0.62], "off": [-0.2, -0.08, 0]},
+        "numeral": {"size": 150},
+        "pose": {
+          "Abdomen": [0.25, 0, 0],
+          "Torso": [0.15, 0, 0],
+          "Neck": [-0.3, 0, 0],
+          "UpperLeg.L": [0, 0, -0.5],
+          "UpperLeg.R": [0, 0, 0.5],
+          "UpperArm.L": [-0.9, 0, -0.4],
+          "UpperArm.R": [-0.9, 0, 0.4],
+          "LowerArm.L": [-1.0, 0, 0],
+          "LowerArm.R": [-1.0, 0, 0]
+        },
+        "elev": 10,
+        "yaw": 32,
+        "viewW": 3.3,
+        "target": [0.1, 1.25, 0],
+        "sunPos": [-3, 14, 5],
+        "shadow": 0.34,
+        "outline": 2,
+        "outlineA": 1,
+        "edge": "premul",
+        "rim": {"color": "#fff4e6", "strength": 0.35, "power": 2.5},
+        "bakeShadow": true,
+        "clip": "Idle",
+        "phase": 0.15
+      }
+    }
+  }
+]

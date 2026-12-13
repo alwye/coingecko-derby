@@ -1,0 +1,218 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<style>body{margin:0;background:#000}</style>
+</head>
+<body>
+<script type="module">
+// Offline scenery renderer for Derby: tileable side-view strips built from Kenney Racing Kit (CC0)
+// models, with a crowd made of the Quaternius Man (CC0). Same light and camera angle as the horse
+// sprites. Run it with run.mjs; the settings live in jobs-scenery.json.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
+
+const K = './models/racing-kit/';
+const loader = new GLTFLoader();
+const cache = {};
+async function model(name) {
+  if (!cache[name]) {
+    cache[name] = await loader.loadAsync(name.startsWith('./') ? name : `${K}${name}.glb`);
+    const mats = new Set(); cache[name].scene.traverse((n) => { if (n.isMesh) (Array.isArray(n.material) ? n.material : [n.material]).forEach((m) => mats.add(`${m.name}=#${m.color.getHexString()}`)); });
+    console.log('model', name, [...mats].join(' '));
+  }
+  return cache[name];
+}
+
+// Seeded random so strips are repeatable.
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+function toStd(root, o = {}) {
+  root.traverse((n) => {
+    if (!n.isMesh) return;
+    const mats = (Array.isArray(n.material) ? n.material : [n.material]).map((m) => {
+      const nm = new THREE.MeshStandardMaterial({ color: m.color.clone(), map: m.map || null, roughness: 0.85, metalness: 0, flatShading: !!o.flat });
+      const tint = o.tint && o.tint[m.name];
+      if (tint) nm.color = new THREE.Color(tint);
+      return nm;
+    });
+    n.material = mats.length === 1 ? mats[0] : mats;
+    n.castShadow = true; n.receiveShadow = true;
+  });
+  return root;
+}
+
+function makeRenderer(w, h) {
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true, premultipliedAlpha: false });
+  r.setPixelRatio(1); r.setSize(w, h); r.setClearColor(0x000000, 0);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+  document.body.append(r.domElement);
+  return r;
+}
+
+function lights(scene, o, span) {
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x55703a, o.hemi ?? 1.35));
+  const sun = new THREE.DirectionalLight(0xfff2dc, o.sun ?? 2.7);
+  sun.position.set(...(o.sunPos || [-3, 14, 5])).multiplyScalar(4);
+  sun.target.position.set(0, 0, 0); scene.add(sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3; sun.shadow.bias = -0.0004;
+  Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 400 });
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0xcfe6ff, o.rim ?? 1.0); rim.position.set(4, 5, -8); scene.add(rim);
+}
+
+const fit = (obj, axis, size) => {
+  obj.updateMatrixWorld(true);
+  const s = new THREE.Box3().setFromObject(obj, true).getSize(new THREE.Vector3());
+  obj.scale.multiplyScalar(size / s[axis]);
+};
+
+// Crowd people: Quaternius Man clones in random clothes, posed from a few clips.
+const SHIRTS = ['#e63946', '#f1faee', '#457b9d', '#ffb703', '#2a9d8f', '#e76f51', '#8338ec', '#ff006e', '#3a86ff', '#fb8500', '#06d6a0', '#ffffff', '#ffd166', '#118ab2', '#ef476f', '#264653'];
+const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#a0674b'];
+const HAIR = ['#1b1b1b', '#3b2416', '#6b4423', '#b88a52', '#d8c08a', '#2b2b2b', '#7a7a7a'];
+async function person(rand, pose) {
+  const src = await model('./models/man.glb');
+  const m = skClone(src.scene);
+  const cols = { Shirt: SHIRTS[Math.floor(rand() * SHIRTS.length)], Skin: SKIN[Math.floor(rand() * SKIN.length)], Hair: HAIR[Math.floor(rand() * HAIR.length)], Pants: ['#2b3a55', '#3d3d3d', '#5a4632', '#1f2933'][Math.floor(rand() * 4)] };
+  m.traverse((n) => {
+    if (!n.isMesh) return;
+    n.frustumCulled = false; n.castShadow = true;
+    const mats = (Array.isArray(n.material) ? n.material : [n.material]).map((mm) => new THREE.MeshStandardMaterial({ color: new THREE.Color(cols[mm.name] || mm.color), roughness: 0.8, flatShading: true }));
+    n.material = mats.length === 1 ? mats[0] : mats;
+  });
+  const clips = src.animations;
+  const pick = pose === 'cheer' ? (rand() < 0.6 ? 'Clapping' : 'Jump') : pose === 'sit' ? 'Sitting' : 'Idle';
+  const clip = clips.find((a) => a.name.includes(pick)) || clips[0];
+  const mixer = new THREE.AnimationMixer(m);
+  mixer.clipAction(clip).play();
+  mixer.setTime(pick === 'Sitting' ? 4 : rand() * clip.duration);
+  m.updateMatrixWorld(true);
+  return m;
+}
+
+// Places people on the top surfaces of a stand by casting rays down on a grid.
+async function fillCrowd(stand, group, o, rand) {
+  stand.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(stand, true);
+  const ray = new THREE.Raycaster();
+  const meshes = []; stand.traverse((n) => { if (n.isMesh) meshes.push(n); });
+  const step = o.crowdStep || 0.55;
+  let count = 0;
+  for (let x = box.min.x + 0.4; x < box.max.x - 0.4; x += step) {
+    for (let z = box.min.z + 0.3; z < box.max.z - 0.2; z += step * 0.7) {
+      if (rand() > (o.crowdDensity ?? 0.8)) continue;
+      ray.set(new THREE.Vector3(x + (rand() - 0.5) * 0.15, box.max.y + 5, z), new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObjects(meshes, false);
+      const hit = hits.find((hh) => {
+        const yy = hh.point.y;
+        if (yy < (o.crowdMinY ?? 0.5) || yy > (o.crowdMaxY ?? box.max.y - 1.2)) return false;
+        const nrm = hh.face.normal.clone().transformDirection(hh.object.matrixWorld);
+        return nrm.y > 0.9;
+      });
+      if (!hit) continue;
+      const y = hit.point.y;
+      const p = await person(rand, rand() < 0.35 ? 'cheer' : 'idle');
+      fit(p, 'y', (o.personH || 0.9) * (0.92 + rand() * 0.16));
+      p.position.set(hit.point.x, y, hit.point.z);
+      p.rotation.y = (rand() - 0.5) * 0.5; // face the track (+z)
+      group.add(p);
+      count++;
+    }
+  }
+  return count;
+}
+
+// opts: { name, W, H, period (world units), elev, viewH (world units), targetY, items:[{m, x, z, h, rotY, crowd, tint}], ground:{color, depth, z} }
+window.strip = async (opts) => {
+  const scene = new THREE.Scene();
+  const P = opts.period;
+  lights(scene, opts, P * 1.2);
+  const rand = rng(opts.seed || 7);
+  if (opts.ground) {
+    const gm = opts.ground.shadowOnly ? new THREE.ShadowMaterial({ opacity: 0.3 }) : new THREE.MeshStandardMaterial({ color: opts.ground.color, roughness: 1 });
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(P * 4, opts.ground.depth || 40), gm);
+    g.rotation.x = -Math.PI / 2; g.position.set(0, 0, opts.ground.z || 0); g.receiveShadow = true; scene.add(g);
+  }
+  let crowd = 0;
+  for (const it of opts.items) {
+    if (it.box) {
+      const geo = new THREE.BoxGeometry(...it.box, 6, 1, 1);
+      const pos = geo.attributes.position; const rr = rng(it.seed || 3);
+      for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0) pos.setY(i, pos.getY(i) + (rr() - 0.5) * (it.bump || 0));
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: it.color, roughness: 0.95, flatShading: true }));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      for (const dx of [-P, 0, P]) { const mm = mesh.clone(); mm.position.set(it.x + dx, it.box[1] / 2, it.z || 0); scene.add(mm); }
+      continue;
+    }
+    const src = await model(it.m);
+    const base = toStd(src.scene.clone(true), { tint: it.tint, flat: it.flat });
+    if (it.h) fit(base, 'y', it.h);
+    if (it.w) fit(base, 'x', it.w);
+    if (it.rotY) base.rotation.y = it.rotY;
+    // centre on x/z
+    base.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(base, true); const c = bb.getCenter(new THREE.Vector3());
+    const holder = new THREE.Group(); base.position.set(-c.x, -bb.min.y, -c.z); holder.add(base);
+    if (it.crowd) {
+      holder.position.set(0, 0, 0); holder.updateMatrixWorld(true);
+      const g = new THREE.Group(); holder.add(g);
+      crowd += await fillCrowd(holder, g, { ...opts.crowd, ...it.crowdOpts }, rand);
+    }
+    // periodic copies so the strip tiles
+    for (const dx of [-P, 0, P]) {
+      const h = dx === 0 ? holder : holder.clone(true);
+      if (dx !== 0 && it.crowd) {
+        // SkinnedMesh clones need SkeletonUtils; rebuild via skClone.
+        holder.updateMatrixWorld(true);
+        const hc = skClone(holder); hc.position.set(it.x + dx, it.y || 0, it.z || 0); scene.add(hc); continue;
+      }
+      h.position.set(it.x + dx, it.y || 0, it.z || 0);
+      scene.add(h);
+    }
+  }
+  const W = opts.W, H = opts.H;
+  const viewH = P * (H / W);
+  const cam = new THREE.OrthographicCamera(-P / 2, P / 2, viewH / 2, -viewH / 2, 1, 500);
+  const e = THREE.MathUtils.degToRad(opts.elev ?? 18);
+  const t = new THREE.Vector3(0, opts.targetY ?? 2, opts.targetZ ?? 0);
+  cam.position.set(t.x, t.y + Math.sin(e) * 100, t.z + Math.cos(e) * 100); cam.lookAt(t);
+  const r = makeRenderer(W, H);
+  r.render(scene, cam);
+  const url = r.domElement.toDataURL(opts.type || 'image/png', opts.q ?? 0.88);
+  r.dispose(); r.domElement.remove();
+  return { files: { [opts.name]: url }, info: { crowd } };
+};
+
+// Single object, transparent, framed to its box. opts: { name, m, h, W, H, elev, pad }
+window.single = async (opts) => {
+  const scene = new THREE.Scene();
+  lights(scene, opts, 20);
+  const src = await model(opts.m);
+  const o = toStd(src.scene.clone(true), { tint: opts.tint });
+  if (opts.h) fit(o, 'y', opts.h);
+  if (opts.rotY) o.rotation.y = opts.rotY;
+  o.updateMatrixWorld(true);
+  scene.add(o);
+  const bb = new THREE.Box3().setFromObject(o, true); const c = bb.getCenter(new THREE.Vector3()); const s = bb.getSize(new THREE.Vector3());
+  const viewH = s.y * (opts.pad || 1.15) + s.z * 0.4, viewW = viewH * (opts.W / opts.H);
+  const cam = new THREE.OrthographicCamera(-viewW / 2, viewW / 2, viewH / 2, -viewH / 2, 1, 500);
+  const e = THREE.MathUtils.degToRad(opts.elev ?? 18);
+  cam.position.set(c.x, c.y + Math.sin(e) * 100, c.z + Math.cos(e) * 100); cam.lookAt(c);
+  const r = makeRenderer(opts.W, opts.H);
+  r.render(scene, cam);
+  const url = r.domElement.toDataURL(opts.type || 'image/png', opts.q ?? 0.9);
+  r.dispose(); r.domElement.remove();
+  return { files: { [opts.name]: url }, info: { size: [s.x, s.y, s.z] } };
+};
+window.ready = true;
+</script>
+</body>
+</html>
