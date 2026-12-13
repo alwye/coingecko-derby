@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, boardLeader, allLevel, declutterPins,
-  pinsFitBeside, duelLine, winnerLine, finishValues, postLeader, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
+  pinsFitBeside, duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
 // The races recorded on 6 and 13 Dec 2026 (docs/races).
@@ -708,4 +708,35 @@ test('winnerLine: trades, feed prices, a dead heat and no result', () => {
     const w = winnerLine(x);
     assert.equal(w.pct, x.result.runners.find((y) => y.lane === w.lanes[0]).pct, x.id);
   }
+});
+
+// ---- the result rows
+
+test('activityLine: a pool with no trade in the race says so, also when its two trades differ', () => {
+  const lines = new Map();
+  for (const r of RACES) {
+    for (const x of r.result.runners) {
+      const line = activityLine(x, r);
+      if (/^No trades/.test(line)) lines.set(`${r.id} lane ${x.lane}`, [line, sameTrade(x), x.pct]);
+      else assert.ok(x.activity === null || x.start?.source === 'feed' || x.activity.trades > 0, `${r.id} lane ${x.lane}: ${line}`);
+    }
+  }
+  // 10 runners in the recorded races: 7 pinned the same trade at both ends (0%), and 3 pinned two
+  // trades from before the bell, so they show a small move (see README, Limits).
+  const quiet = [...lines].filter(([, [, same]]) => !same);
+  assert.equal(lines.size, 10);
+  assert.deepEqual(quiet.map(([k, [line, , pct]]) => [k, line, pct]), [
+    ['20261213-075900-b848 lane 7', 'No trades during the race. Both trades are from before the bell.', 1.72],
+    ['20261213-101900-6081 lane 3', 'No trades during the race. Both trades are from before the bell.', 1.97],
+    ['20261213-105900-0003 lane 8', 'No trades during the race. Both trades are from before the bell.', 3.46],
+  ]);
+  for (const [k, [line, same, pct]] of lines) if (same) assert.deepEqual([line, pct], ['No trades during the race', 0], k);
+  // A finish trade after the bell is a trade in the race.
+  const bellAt = 1797157206897;
+  const row = (startAt, finishAt) => ({
+    start: { tx: 'a', at: startAt, source: 'trade' }, finish: { tx: 'b', at: finishAt, source: 'trade' },
+    activity: { trades: 3, wallets: 2, buyUsd: 120, sellUsd: 80, complete: true },
+  });
+  assert.equal(activityLine(row(1797157190000, 1797157207000), { bellAt }), '3 trades by 2 wallets during the race; bought $120, sold $80');
+  assert.equal(activityLine(row(1797157190000, 1797157206000), { bellAt }), 'No trades during the race. Both trades are from before the bell.');
 });

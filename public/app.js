@@ -1,6 +1,6 @@
 import { Track, avatar, clothBadge, CLOTH, CLOTH_TEXT } from './track.js';
 import { ASSET_VERSION } from './stage.js';
-import { duelLine, winnerLine, finishValues, postLeader, FINISH_HOLD_MS } from './view.js';
+import { duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, FINISH_HOLD_MS } from './view.js';
 import * as f from './format.js';
 
 const $ = (s) => document.querySelector(s);
@@ -882,19 +882,6 @@ function renderPickClock() {
   ui.pickClock.replaceChildren(text, el('small', null, 'to the bell'));
 }
 
-// No trade between the bell and the finish: both ends pinned the same trade.
-const sameTrade = (x) => !!x.start?.tx && x.start.tx === x.finish?.tx;
-
-// Trades in the pool during the race. On a feed-price result the trade pages never caught up
-// with the finish, so the counts would be short; races saved before 12 Dec 2026 still mark them complete.
-function activityLine(x) {
-  const a = x.activity;
-  if (x.start?.source === 'feed') return 'Trades during the race: not available, the trade API was behind';
-  if (sameTrade(x)) return 'No trades during the race';
-  if (!a) return '';
-  return `${a.complete ? '' : 'at least '}${f.plural(a.trades, 'trade')} by ${f.plural(a.wallets, 'wallet')} during the race; bought ${f.usd(a.buyUsd)}, sold ${f.usd(a.sellUsd)}`;
-}
-
 const pctClass = (p) => (p === null || p === undefined ? 'none' : p > 0 ? 'up' : p < 0 ? 'down' : '');
 
 function placeEl(n) {
@@ -1028,7 +1015,7 @@ function placings(race, mine) {
     else if (x.start?.tx && x.finish?.tx) {
       tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'start trade'), link(`${SOLSCAN}/tx/${x.finish.tx}`, 'finish trade'));
     } else tx.append(el('span', null, 'feed price'));
-    li.append(tx, el('span', 'act', activityLine(x)));
+    li.append(tx, el('span', 'act', activityLine(x, race)));
     ol.append(li);
   }
   wrap.append(head, ol);

@@ -1,5 +1,5 @@
 // Pure rules for the race screen: where each horse stands, the board's order, which number pins
-// show, and the lines in the duel box and on the winner card. No DOM, so node:test imports them.
+// show, and the lines in the duel box, on the winner card and in the result rows. No DOM, so node:test imports them.
 // Runner arrays (values, places, lanes) are in race.runners order.
 import * as f from './format.js';
 
@@ -294,4 +294,28 @@ export function winnerLine(race) {
     heading: lanes.length > 1 ? 'Dead heat' : 'Winner',
     line: `Price change from the bell to the finish, from ${from}.`,
   };
+}
+
+// ---- the result rows
+
+// No trade between the bell and the finish: both ends pinned the same trade.
+export const sameTrade = (x) => !!x?.start?.tx && x.start.tx === x.finish?.tx;
+
+// The pool did not trade during the race: its finish trade is from before the bell, the rule the
+// server settles by (src/settle.js), which now pins the bell's trade at both ends. The races saved
+// up to 13 Dec 2026 pinned two trades from before the bell for 3 such runners, so they show a
+// small move; their results are kept as recorded.
+export const noTradeInRace = (x, race) => sameTrade(x)
+  || (Number.isFinite(x?.finish?.at) && Number.isFinite(race?.bellAt) && x.finish.at <= Math.floor(race.bellAt / 1000) * 1000);
+
+// Trades in the pool during the race, for a result row. On a feed-price result the trade pages
+// never caught up with the finish, so the counts would be short; races saved before 12 Dec 2026
+// still mark them complete.
+export function activityLine(x, race) {
+  const a = x.activity;
+  if (x.start?.source === 'feed') return 'Trades during the race: not available, the trade API was behind';
+  if (sameTrade(x)) return 'No trades during the race';
+  if (noTradeInRace(x, race)) return 'No trades during the race. Both trades are from before the bell.';
+  if (!a) return '';
+  return `${a.complete ? '' : 'at least '}${f.plural(a.trades, 'trade')} by ${f.plural(a.wallets, 'wallet')} during the race; bought ${f.usd(a.buyUsd)}, sold ${f.usd(a.sellUsd)}`;
 }
