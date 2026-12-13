@@ -645,7 +645,7 @@ test('winnerLine: trades, feed prices, a dead heat and no result', () => {
     lanes: [2], pct: 2.84, heading: 'Winner',
     line: "Price change from the bell to the finish, from Coingecko's price feed.",
   });
-  // No recorded race ended in a dead heat, so one is made from 053821: #3 given #2's figure.
+  // No recorded race ended in a dead heat for 1st, so one is made from 053821: #3 given #2's figure.
   const r = race('20261206-053821-1646');
   r.result.pct[3] = r.result.pct[2];
   r.result.runners.find((x) => x.lane === 3).pct = r.result.pct[2];

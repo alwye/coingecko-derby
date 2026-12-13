@@ -1,6 +1,9 @@
 # Recorded races
 
-Four races the app saved on 6 Dec 2026, one JSON file each. To replay them, copy them into `data/races/` (see Run it in the main README).
+28 races the app saved, one JSON file each: 4 on 6 Dec 2026 and 24 on 13 Dec 2026. To replay them, copy them into `data/races/` (see Run it in the main README).
+
+- 6 Dec: four races, each called by hand. The first (`20261206-042125-d7b7`) was a 90-second test race with a 15-second paddock; the other three ran the default 3 minutes.
+- 13 Dec: 24 races of 3 minutes on one local server, with `AUTO_RACE_MINUTES=20` and `MAX_RACES_PER_DAY=24`. The first (`20261213-031906-9e6f`) was called by hand at 03:19 UTC. The server's timer started the other 23, every 20 minutes from 03:39 to 10:59 UTC.
 
 Pools, tokens, prices, trades and wallets: Powered by [Coingecko API](https://www.coingecko.com/en/api/). The Monkey's block slot and hash were read from Solana over JSON-RPC.
 
