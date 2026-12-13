@@ -63,6 +63,20 @@ export function noseTargets(values, b, layout) {
   return values.map((v) => (priced(v) ? lead - ((max - v) / spread) * (1 - NO_PRICE_GAP) * span : lead - span));
 }
 
+// The track never shows a pass before the board does. targets are nose x in race order, order
+// is the board's (top first). Going down the board, a horse that would be ahead of the horse
+// above it is held level with it until the board takes the new order (within a second, see
+// boardOrder). When the board is up to date this changes nothing, except for horses whose %
+// changes round to the same 0.1%.
+export function holdToBoard(targets, order) {
+  const out = targets.slice();
+  for (let k = 1; k < order.length; k++) {
+    const i = order[k], above = order[k - 1];
+    if (out[i] > out[above]) out[i] = out[above];
+  }
+  return out;
+}
+
 // The finish band. runPx is how far the ground scrolls in the whole race at the current
 // gallop. The band comes in from the right and reaches the leader's nose exactly at b = 1.
 export function finishLineX(b, layout, runPx) {

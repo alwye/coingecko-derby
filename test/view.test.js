@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  placesOf, prebellPlaces, noseTargets, leaderX, finishLineX, boardOrder, declutterPins, duelLine,
+  placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, declutterPins, duelLine,
   winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, MAX_LAG_MS, CLEAR_GAP, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
@@ -363,6 +363,37 @@ test('boardOrder: a field of five, and a new field resets the board', () => {
   assert.deepEqual(st.order, [4, 3, 2, 1, 0]);
   st = boardOrder(st, [0, 0, 0], 10);
   assert.deepEqual(st.order, [0, 1, 2]);
+});
+
+test('holdToBoard: the track order is the board order on every frame, and only a held pass moves a horse', () => {
+  for (const r of RACES) {
+    for (const speed of [4, 1]) {
+      for (const L of LAYOUTS) {
+        let st = null;
+        let held = 0;
+        play(r, speed, (now, b, disp) => {
+          st = boardOrder(st, disp, now);
+          const raw = noseTargets(disp, b, L);
+          const x = holdToBoard(raw, st.order);
+          // Down the board, no horse is ahead of the one above it.
+          st.order.forEach((i, k) => { if (k) assert.ok(x[i] <= x[st.order[k - 1]], `${r.id} ${speed}x: track passes the board`); });
+          // A horse is only ever held back, never pushed on.
+          x.forEach((v, i) => assert.ok(v <= raw[i]));
+          // With the board up to date, a horse moves by at most the 0.1% the board rounds to.
+          const s = disp.map(shown);
+          const stale = st.order.some((i, k) => k > 0 && s[i] > s[st.order[k - 1]]);
+          const slack = (0.1 / MIN_SPREAD) * L.packSpan + 1e-9;
+          if (!stale) x.forEach((v, i) => assert.ok(raw[i] - v <= slack, `${r.id}: held ${raw[i] - v} px with the board in date`));
+          else held++;
+        });
+        assert.ok(held > 0, `${r.id} ${speed}x: the hold never acted`);
+      }
+    }
+  }
+  // Nothing to hold: the same array of positions back.
+  assert.deepEqual(holdToBoard([300, 200, 100], [0, 1, 2]), [300, 200, 100]);
+  // Runner 2 is ahead on price but still under runner 1 on the board: level with it.
+  assert.deepEqual(holdToBoard([300, 200, 250], [0, 1, 2]), [300, 200, 200]);
 });
 
 // ---- pins
