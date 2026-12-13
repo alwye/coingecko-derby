@@ -4,7 +4,7 @@ Up to eight tokens from new Solana pools race for three minutes on their real pr
 
 Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
-Play it at https://derby.darkarbs.com. Anyone can press **Call the next race** to start a live race there: up to 30 a day on that site, and 4 an hour from each address. When no race is on, the page replays the latest race at 4x, and the Recent races list links to the others.
+Play it at https://derby.darkarbs.com. Anyone can press **Call the next race** to start a live race there: up to 30 a day on that site, and 4 an hour from each address. When no race is on, the page replays the latest race at 4x, and the Recent races list links to the last 30.
 
 To watch the 28 recorded races on your own machine with no key, run `npm run replay` (see [Run it](#run-it)).
 
