@@ -177,7 +177,7 @@ export class Stage {
     const phone = W < 700;
     this.phone = phone;
     const L = {};
-    L.trackTop = Math.round(H * (phone ? 0.37 : 0.405));
+    L.trackTop = Math.round(H * (phone ? 0.39 : 0.405));
     L.trackBot = Math.round(H * (phone ? 0.955 : 0.935));
     // Images are scaled so none is drawn above MAX_UPSCALE device pixels per source pixel.
     const cap = MAX_UPSCALE / this.dpr;
@@ -410,7 +410,7 @@ export class Stage {
       this.drawFlag(fx, L.trackTop + 4, this.phone ? 0.2 : 0.36);
     }
     const sx = this.startLineX();
-    if (sx !== null && sx > -20 && sx < W + 20) {
+    if (this.n && sx !== null && sx > -20 && sx < W + 20) {
       g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(sx - 2, L.trackTop + 2, 4, L.trackBot - L.trackTop);
     }
 
