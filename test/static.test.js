@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { createStatic, acceptsGzip, CSP } from '../src/static.js';
+import { createStatic, acceptsGzip, CSP, PAGES_KEPT } from '../src/static.js';
 
 // The CSP as it was before static serving moved out of server.js. Change it only on purpose.
 const CSP_BEFORE =
@@ -28,6 +28,7 @@ const FILES = {
   'assets/fonts/Lilita.woff2': bytes(3000),
   'assets/sprites/gallop-1.webp': bytes(3000),
   'assets/scenery/cloud1.png': bytes(3000),
+  'assets/og.jpg': bytes(3000),
   'assets/ASSETS.md': text('# Assets'),
   'assets/fonts/OFL-Lilita.txt': text('SIL Open Font License'),
   'assets/models/horse.glb': bytes(500),
@@ -62,6 +63,7 @@ test('each kind of file gets its type', () => {
     '/assets/fonts/Lilita.woff2': 'font/woff2',
     '/assets/sprites/gallop-1.webp': 'image/webp',
     '/assets/scenery/cloud1.png': 'image/png',
+    '/assets/og.jpg': 'image/jpeg',
   };
   for (const [p, type] of Object.entries(want)) {
     const r = get(p);
@@ -86,7 +88,7 @@ test('text types are gzipped when the browser accepts it, images never', () => {
     assert.equal(plain.headers.vary, 'accept-encoding', p);
     assert.deepEqual(plain.body, Buffer.from(FILES[p.slice(1)]), p);
   }
-  for (const p of ['/assets/sprites/gallop-1.webp', '/assets/scenery/cloud1.png', '/assets/fonts/Lilita.woff2']) {
+  for (const p of ['/assets/sprites/gallop-1.webp', '/assets/scenery/cloud1.png', '/assets/og.jpg', '/assets/fonts/Lilita.woff2']) {
     const r = get(p, GZ);
     assert.equal(r.headers['content-encoding'], undefined, p);
     assert.equal(r.headers.vary, undefined, p);
@@ -220,4 +222,57 @@ test('the real public/ folder is served, and server.js uses this module', () => 
   const server = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(server, /from '\.\/static\.js'/);
   assert.doesNotMatch(server, /readFile|content-security-policy/, 'static files and the CSP live in src/static.js');
+});
+
+test('head() puts tags in the page for /, /index.html and /race/<id>, and nowhere else', () => {
+  const own = fs.mkdtempSync(path.join(tmp, 'head-'));
+  const page = '<!doctype html>\n<html>\n<head>\n  <title>Derby</title>\n</head>\n<body><p>Derby</p></body>\n</html>\n';
+  fs.writeFileSync(path.join(own, 'index.html'), page);
+  fs.writeFileSync(path.join(own, 'app.js'), text('console.log(1);'));
+  const calls = [];
+  const s = createStatic(own, {
+    head: (pathname, headers) => {
+      calls.push(pathname);
+      return `  <meta property="og:url" content="https://${headers.host}${pathname}">\n`;
+    },
+  });
+  const tagged = (p, host) => page.replace('</head>', `  <meta property="og:url" content="https://${host}${p}">\n</head>`);
+  for (const p of ['/', '/index.html', '/race/20261206-042125-d7b7']) {
+    const r = s.respond(p, { ...GZ, host: 'a.example' });
+    assert.equal(r.status, 200, p);
+    assert.equal(r.headers['content-type'], 'text/html; charset=utf-8');
+    assert.equal(r.headers['cache-control'], 'no-cache');
+    assert.equal(r.headers['content-encoding'], 'gzip');
+    assert.equal(r.headers['content-length'], r.body.length);
+    assert.equal(String(zlib.gunzipSync(r.body)), tagged(p, 'a.example'), p);
+    assert.equal(String(s.respond(p, { host: 'a.example' }).body), tagged(p, 'a.example'), p);
+  }
+  // Each version of the page has its own ETag, and a 304 only for its own.
+  const a = s.respond('/', { host: 'a.example' });
+  const b = s.respond('/', { host: 'b.example' });
+  assert.notEqual(a.headers.etag, b.headers.etag);
+  assert.equal(s.respond('/', { host: 'a.example', 'if-none-match': a.headers.etag }).status, 304);
+  assert.equal(s.respond('/', { host: 'b.example', 'if-none-match': a.headers.etag }).status, 200);
+  // Other files never call head() and are served as they are.
+  calls.length = 0;
+  assert.deepEqual(s.respond('/app.js').body, Buffer.from(text('console.log(1);')));
+  assert.equal(s.respond('/missing.js').status, 404);
+  assert.deepEqual(calls, []);
+  // No tags: the page as it is on disk.
+  const none = createStatic(own, { head: () => '' });
+  assert.equal(String(none.respond('/').body), page);
+  assert.equal(none.respond('/').headers.etag, createStatic(own).respond('/').headers.etag);
+});
+
+test('head(): a version of the page is built once, and only the last few hundred are kept', () => {
+  const own = fs.mkdtempSync(path.join(tmp, 'kept-'));
+  fs.writeFileSync(path.join(own, 'index.html'), '<html><head></head><body></body></html>');
+  const s = createStatic(own, { head: (pathname, headers) => `<meta name="n" content="${headers.n}">` });
+  const first = s.respond('/', { n: 'first' });
+  assert.equal(s.respond('/', { n: 'first' }).body, first.body, 'the same Buffer, not built again');
+  for (let k = 0; k < PAGES_KEPT; k++) s.respond('/', { n: String(k) });
+  const again = s.respond('/', { n: 'first' });
+  assert.notEqual(again.body, first.body, 'built again after it was dropped');
+  assert.deepEqual(again.body, first.body);
+  assert.equal(again.headers.etag, first.headers.etag);
 });

@@ -71,6 +71,12 @@ Shipped unchanged as TTF, byte for byte the same as the google/fonts repo's main
 
 Lilita One has a Reserved Font Name, so a subset or converted copy must not be called "Lilita". Shipping the TTF unchanged avoids that.
 
+## Link preview
+
+| File | What it is |
+|---|---|
+| `og.jpg` | The image in a shared link's preview card (`og:image`), 1200x630 JPEG. A screenshot of this page replaying race `20261213-071900-5819` about 2 minutes in, taken on 13 Dec 2026 in headless Chromium with token logos blocked. The intro line, the race heading and the top button were hidden so the logo bar and the track fit. Everything in it is from this repo's assets and the recorded race. The page never loads it. |
+
 ## Not shipped
 
 - The model files (.glb), the Racing Kit zip and three.js. `tools/sprites/README.md` says how to fetch them into git-ignored folders.

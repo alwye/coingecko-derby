@@ -73,13 +73,14 @@ test('gallop sheets and the shadow sheet share one frame layout', () => {
 });
 
 // The budget is what a first visit can download: every file the server serves, gzipped where
-// the server gzips it. Licence texts and ASSETS.md are never sent, so they do not count.
+// the server gzips it. Licence texts and ASSETS.md are never sent, so they do not count, and
+// neither does the link-preview image, which only link previews load (its own limit is in og.test.js).
 // Measured 1.20 MB on 13 Dec 2026; the limit leaves room for one more rendered image.
 test('the files the page can load stay under 1.35 MB as sent', async () => {
   const { createStatic } = await import('../src/static.js');
   const site = createStatic(PUBLIC);
   let total = 0;
-  for (const f of site.files.values()) total += (f.gzip || f.body).length;
+  for (const [url, f] of site.files) if (url !== '/assets/og.jpg') total += (f.gzip || f.body).length;
   assert.ok(total < 1.35e6, `the page's files are ${total} bytes as sent`);
 });
 

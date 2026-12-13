@@ -296,6 +296,23 @@ export function winnerLine(race) {
   };
 }
 
+// ---- the race's name and its official line, on the page, in the shared text and in the link
+// preview (src/og.js)
+
+// Same-name runners are common, so a runner's label adds the first 4 characters of its token address.
+export const runnerLabel = (r) => `${r.symbol} ${f.tag(r.mint)} (#${r.lane})`;
+
+// ms is the bell (on a live race the end of the paddock, the same moment).
+export const raceNameAt = (ms) => `Race of ${f.dayUtc(ms)} ${f.timeUtc(ms)}`;
+
+export function officialLine(race) {
+  const res = race.result;
+  const lanes = winnersOf(res).map((lane) => race.runners.find((r) => r.lane === lane)).filter(Boolean);
+  if (!lanes.length) return 'No official result.';
+  if (lanes.length > 1) return `Official: dead heat between ${lanes.map(runnerLabel).join(' and ')} at ${f.pct(res.pct[lanes[0].lane])}.`;
+  return `Official: ${runnerLabel(lanes[0])} wins at ${f.pct(res.pct[lanes[0].lane])}.`;
+}
+
 // ---- the result rows
 
 // The % change each result row and verdict line shows, by lane: to 0.1%, unless two rows next to

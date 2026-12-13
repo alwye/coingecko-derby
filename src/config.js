@@ -25,6 +25,8 @@ export const config = {
   host: process.env.HOST || '127.0.0.1',
   port: num('PORT', 3000),
   dataDir: process.env.DATA_DIR || 'data',
+  // The site's address, for the absolute URLs in link previews (src/og.js). Unset: the Host header.
+  publicUrl: process.env.PUBLIC_URL || '',
 
   raceSeconds: num('RACE_SECONDS', 180),
   paddockSeconds: num('PADDOCK_SECONDS', 60),

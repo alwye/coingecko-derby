@@ -9,6 +9,7 @@ import { RaceEngine, UserError } from './race.js';
 import { sha256Hex, clientIp } from './util.js';
 import { createStatic, SECURITY } from './static.js';
 import { allowFor, EVENT_HEADERS, RACE_PATH } from './routes.js';
+import { previewTags, publicOrigin, siteOrigin } from './og.js';
 
 try {
   assertConfig();
@@ -18,8 +19,13 @@ try {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const site = createStatic(path.join(root, 'public'));
 const store = new Store(path.resolve(root, config.dataDir));
+// Link previews: the page's <head> gets Open Graph tags for the site, or for the race at /race/<id>.
+const origin = publicOrigin(config.publicUrl);
+if (config.publicUrl && !origin) log.warn('PUBLIC_URL is not an http(s) URL, so link previews use the Host header.');
+const site = createStatic(path.join(root, 'public'), {
+  head: (pathname, headers) => previewTags({ origin: siteOrigin(origin, headers.host), pathname, getRace: (id) => store.get(id) }),
+});
 keepUsage(path.resolve(root, config.dataDir));
 const engine = new RaceEngine(store);
 

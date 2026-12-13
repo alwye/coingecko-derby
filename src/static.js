@@ -33,9 +33,10 @@ export const TYPES = {
   '.woff2': 'font/woff2',
   '.webp': 'image/webp',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
 };
-// Text types shrink a lot with gzip. WebP, PNG and WOFF2 are compressed already.
+// Text types shrink a lot with gzip. WebP, PNG, JPEG and WOFF2 are compressed already.
 export const GZIP_TYPES = new Set(['.html', '.js', '.css', '.json', '.svg', '.ttf']);
 
 // The page, its scripts and styles are checked on every load (the ETag makes that a cheap 304),
@@ -48,9 +49,7 @@ export const CACHE = {
   other: 'no-cache',
 };
 
-function load(file, url) {
-  const ext = path.extname(file).toLowerCase();
-  const body = fs.readFileSync(file);
+function entry(body, ext, url) {
   const gz = GZIP_TYPES.has(ext) ? zlib.gzipSync(body, { level: 9 }) : null;
   const type = TYPES[ext];
   return {
@@ -63,6 +62,8 @@ function load(file, url) {
     cache: type.startsWith('text/html') ? CACHE.html : url.startsWith('/assets/') ? CACHE.assets : CACHE.other,
   };
 }
+
+const load = (file, url) => entry(fs.readFileSync(file), path.extname(file).toLowerCase(), url);
 
 // Regular files only: dot files and symlinks are skipped, so nothing outside the folder can be served.
 function walk(dir, base, out) {
@@ -102,8 +103,25 @@ function error(status, message) {
   };
 }
 
-export function createStatic(dir) {
+// head(pathname, headers), when given, returns tags for the page's <head> (the link preview,
+// src/og.js). They go in just before </head> of the page that /, /index.html and /race/<id>
+// serve. Each version of the page is gzipped once and kept, the last PAGES_KEPT of them.
+export const PAGES_KEPT = 200;
+
+export function createStatic(dir, { head = null } = {}) {
   const files = walk(dir, '', new Map());
+  const pages = new Map();
+
+  function page(f, tags) {
+    let p = pages.get(tags);
+    if (p) return p;
+    const html = f.body.toString('utf8');
+    const at = html.indexOf('</head>');
+    p = at < 0 || !tags ? f : entry(Buffer.from(html.slice(0, at) + tags + html.slice(at)), '.html', '/index.html');
+    pages.set(tags, p);
+    if (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value);
+    return p;
+  }
 
   // The response for a GET or HEAD of `pathname`, as { status, headers, body }.
   function respond(pathname, reqHeaders = {}) {
@@ -114,8 +132,9 @@ export function createStatic(dir) {
     } catch {
       return error(400, 'Bad path.');
     }
-    const f = files.get(key);
+    let f = files.get(key);
     if (!f) return error(404, 'Not found.');
+    if (head && key === '/index.html') f = page(f, head(pathname, reqHeaders));
     const headers = { 'content-type': f.type, 'cache-control': f.cache, ...SECURITY, etag: f.etag };
     if (f.vary) headers.vary = 'accept-encoding';
     if (fresh(reqHeaders['if-none-match'], f.etag)) {

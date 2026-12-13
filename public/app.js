@@ -1,6 +1,8 @@
 import { Track, avatar, clothBadge, CLOTH, CLOTH_TEXT } from './track.js';
 import { ASSET_VERSION } from './stage.js';
-import { duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, resultPcts, FINISH_HOLD_MS } from './view.js';
+import {
+  duelLine, winnerLine, finishValues, postLeader, sameTrade, activityLine, resultPcts, runnerLabel, raceNameAt, officialLine, FINISH_HOLD_MS,
+} from './view.js';
 import * as f from './format.js';
 
 const $ = (s) => document.querySelector(s);
@@ -89,9 +91,9 @@ const serverNow = () => Date.now() + offset;
 const raceLength = (race) => (race.bellAt && race.finishAt ? race.finishAt - race.bellAt : race.settings.raceSeconds * 1000);
 const runnerAt = (race, lane) => race.runners.find((r) => r.lane === lane);
 // Same-name runners are common, so the caller adds the first 4 characters of the token address.
-const label = (r) => `${r.symbol} ${f.tag(r.mint)} (#${r.lane})`;
+const label = runnerLabel;
 const raceTime = (race) => (view?.kind === 'live' ? race.paddockEndsAt : race.bellAt);
-const raceName = (race) => `Race of ${f.dayUtc(raceTime(race))} ${f.timeUtc(raceTime(race))}`;
+const raceName = (race) => raceNameAt(raceTime(race));
 
 async function getJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
@@ -317,18 +319,6 @@ function announce(key, text) {
   if (!view || view.announced?.has(key)) return;
   view.announced?.add(key);
   addCall(text);
-}
-
-function winnersOf(res) {
-  return res?.winners || (res?.winnerLane ? [res.winnerLane] : []);
-}
-
-function officialLine(race) {
-  const res = race.result;
-  const lanes = winnersOf(res).map((lane) => runnerAt(race, lane)).filter(Boolean);
-  if (!lanes.length) return 'No official result.';
-  if (lanes.length > 1) return `Official: dead heat between ${lanes.map(label).join(' and ')} at ${f.pct(res.pct[lanes[0].lane])}.`;
-  return `Official: ${label(lanes[0])} wins at ${f.pct(res.pct[lanes[0].lane])}.`;
 }
 
 // ---- the finish

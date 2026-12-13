@@ -45,7 +45,7 @@ Your own copy needs Node 22.4 or later (tested on 22.23 and 26.11) and, for live
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 106 tests, no key, no network
+npm test               # 116 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -114,7 +114,7 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
    - **Caught up.** A pool has caught up when its own trades reach the moment. It has also caught up when two other pools' trades reach the moment and 20 seconds have passed. Or, a minute after the moment, when its silence is still normal for it: no longer than ten of its usual gaps between trades.
    - **Feed price.** A pool that never catches up settles on stream prices at both ends and is marked "feed price". The two sources are never mixed. A runner with neither gets no result and no place.
    - **Called off.** A race needs results for at least half its field. Otherwise it is called off and not saved.
-5. **Result.** Placings with the pinned trades linked on Solscan, the trades and wallets in each pool during the race, your pick against the Monkey, the form favourite and the crowd's pick (the most-picked horse, if one has more picks than any other). **Share this result** shares or copies the result with a link to its replay. The result shows for 40 seconds, then the next race can be called. Races are saved as JSON in `data/races/`, and `/race/<id>` replays one at 4x.
+5. **Result.** Placings with the pinned trades linked on Solscan, the trades and wallets in each pool during the race, your pick against the Monkey, the form favourite and the crowd's pick (the most-picked horse, if one has more picks than any other). **Share this result** shares or copies the result with a link to its replay. A pasted link shows a preview card with the race's name and official line. The result shows for 40 seconds, then the next race can be called. Races are saved as JSON in `data/races/`, and `/race/<id>` replays one at 4x.
 
 ![The field of race 20261213-071900-5819, from its replay](docs/field.png)
 
@@ -137,13 +137,14 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 ## Tests
 
-`npm test` runs 106 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
+`npm test` runs 116 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
 
 - settlement: reference trades, waiting for the trade API, the feed-price fallback, trade counts, placings and dead heats
 - the field rules, the form score, the Monkey's draw and the name filter
 - stats, player records and the daily race count across restarts
 - the page's text: number formatting, next-step lines, replay-only mode, the key messages and the attribution wording
 - the server: the visitor's address behind a proxy and on Fly.io, static files and security headers, the methods each API path takes, the Docker entrypoint's first-start copy, `npm run replay`
+- link previews: the Open Graph tags for the site and for each recorded race, which Host headers are used, and the preview image's size
 - the race screen's rules, played over every frame of the recorded races
 - the asset rules: licences, sheet layout, no 3D model files, first-visit bytes, asset versions
 
@@ -156,8 +157,9 @@ The app runs as one container with one volume.
 1. Build the image from the `Dockerfile` (Node 22 Alpine, no dependencies). It listens on `0.0.0.0:3000` and keeps its data in `/data`.
 2. Put `COINGECKO_API_KEY` in the host's secret store, never in the image. Set `SOLANA_RPC_URL` to your RPC provider.
 3. Mount a volume at `/data`. Races and the day's usage live there, so the daily caps survive a restart. The container starts as root. Its entrypoint copies the races in `docs/races/` into `/data/races` if that folder has no race yet, hands `/data` to the `node` user (uid 1000), then runs the server as `node`. To start with no races, set `SEED_DIR` to a folder that does not exist.
-4. Behind one reverse proxy, set `TRUST_PROXY=1` so the per-address limits see the visitor's address. On Fly.io leave it unset: there the server reads the visitor's address from the `Fly-Client-IP` header. The live page uses server-sent events at `/api/events`: turn off response buffering for that path (the server sends `X-Accel-Buffering: no`, which nginx follows).
-5. Run one instance, and use `GET /healthz` as the health check. It also shows the day's calls, stream messages and credits.
+4. Set `PUBLIC_URL` to the site's address, for example `https://derby.example.com`. Link previews need absolute URLs and take them from it. Unset, they use the request's Host header (https, or http for localhost and 127.0.0.1), so a proxy must pass the original Host.
+5. Behind one reverse proxy, set `TRUST_PROXY=1` so the per-address limits see the visitor's address. On Fly.io leave it unset: there the server reads the visitor's address from the `Fly-Client-IP` header. The live page uses server-sent events at `/api/events`: turn off response buffering for that path (the server sends `X-Accel-Buffering: no`, which nginx follows).
+6. Run one instance, and use `GET /healthz` as the health check. It also shows the day's calls, stream messages and credits.
 
 On Fly.io, `fly.toml` sets one machine, a 1 GB `derby_data` volume at `/data`, caps of 25 races and 4,500 credits a day, and `/healthz` as the check. The per-address limits use Fly's `Fly-Client-IP` header. Put your app name and region in it, then:
 
@@ -193,6 +195,7 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 | `MAX_RACES_PER_DAY`, `MAX_CREDITS_PER_DAY` | `60`, `15000` | Per UTC day |
 | `AUTO_RACE_MINUTES` | `0` | 0 means races start only when called |
 | `TRUST_PROXY` | | `1` behind one reverse proxy; unset on Fly.io |
+| `PUBLIC_URL` | | The site's address, for link previews; unset, the Host header |
 | `ENV_FILE` | `.env` | Set in the environment to read another file |
 
 ## Code
@@ -206,6 +209,7 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 - `src/store.js` saves races and computes the stats.
 - `src/server.js` serves the JSON API and server-sent events.
 - `src/routes.js` lists the methods each API path takes, for the `Allow` header of a 405, and the event stream's headers.
+- `src/og.js` writes the Open Graph tags that `src/static.js` puts in the page, so a shared link shows a preview card. The image is `public/assets/og.jpg`.
 - `src/replay.js` is `npm run replay`: it copies the recorded races into the data folder and starts the server with no key.
 - `src/static.js` serves the files in `public/` from memory, gzipped where that helps, with the security headers.
 - `public/` is the page: plain HTML, CSS and JavaScript, no build step.
