@@ -82,7 +82,7 @@ With Chromium 159 (Playwright 1.66) and the inputs above, a second run gives byt
 - **Sheets.** One sheet per lane, `gallop-1.webp` to `gallop-8.webp`: 10 frames side by side, 384x240 each, one full gallop stride (the clip is 0.583 s). The horse faces right. Over all frames the runner and its outline sit inside x 15 to 366 and y 5 to 225 of a frame, and the hooves meet the ground near y 222 to 225.
 - **Shadow.** The runner sheets have no cast shadow. `gallop-shadow.webp` holds the shadow for the same 10 frames, black with soft alpha. It is the same for every lane, so the stage draws it under each horse with the same frame and position.
 - **Portraits.** `portrait-1.webp` to `portrait-8.webp`, 340x280, standing, three-quarter view. These keep their shadow.
-- **Coats and silks.** Each lane has its own coat, silks and cap. Lane 6 has black silks, so its horse is a light dun. The lane colours match `CLOTH` and `CLOTH_TEXT` in `public/track.js`.
+- **Coats and silks.** Each lane has its own coat, silks and cap. Lane 6 has black silks, so its horse is a light dun. The lane colours match `CLOTH` and `CLOTH_TEXT` in `public/stage.js`.
 - **Cloth numbers.** The saddle cloth shows the lane number in Barlow Condensed Black, as large as the cloth allows, so a horse can be told apart without its pin.
 - **Light.** A sun with shadows, a sky light and a soft rim light. The rim light lifts the top edges of the horse and jockey, so dark coats and black silks still read on the turf.
 - **Edges.** WebGL draws into a premultiplied buffer, so an edge pixel keeps its true colour at partial alpha and no background colour leaks in. A 2 px dark outline goes round each runner.

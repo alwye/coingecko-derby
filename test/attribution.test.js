@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const FILES = ['public/index.html', 'public/app.js', 'public/track.js', 'public/view.js', 'README.md', 'docs/races/README.md', 'package.json'];
+const FILES = ['public/index.html', 'public/app.js', 'public/track.js', 'public/stage.js', 'public/view.js', 'README.md', 'docs/races/README.md', 'package.json'];
 
 test('Coingecko data is credited with the attribution guide wording and link', () => {
   for (const p of FILES) {
