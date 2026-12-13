@@ -18,15 +18,11 @@ function rankOf(values) {
     .map((o) => o.i);
 }
 
-function placesFrom(order) {
-  const place = new Array(order.length);
-  order.forEach((i, k) => { place[i] = k + 1; });
-  return place;
-}
-
-// Place of each runner, 1 = in front. Every runner gets its own place.
+// Place of each runner, 1 = in front. Exactly equal values share a place (1st, 2nd, 2nd, 4th),
+// as in the official result (src/settle.js placings) and on the board at the finish. Runners
+// with no price come last, each with its own place.
 export function placesOf(values) {
-  return placesFrom(rankOf(values));
+  return placesFor(rankOf(values), values.map(exact));
 }
 
 // Place labels for the board and the duel box: '–' for everyone before the bell (b <= 0),

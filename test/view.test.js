@@ -6,7 +6,7 @@ import {
   pinsFitBeside, duelLine, winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
-// The four races recorded on 6 Dec 2026 (docs/races).
+// The races recorded on 6 and 13 Dec 2026 (docs/races).
 const dir = new URL('../docs/races/', import.meta.url);
 const RACES = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort()
   .map((n) => JSON.parse(fs.readFileSync(new URL(n, dir), 'utf8')));
@@ -119,8 +119,10 @@ const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h &&
 
 // ---- places
 
-test('placesOf: highest % first, no price last, ties keep race order', () => {
-  assert.deepEqual(placesOf([5, 12, -3, null, 12]), [3, 1, 4, 5, 2]);
+test('placesOf: highest % first, equal values share a place, no price last', () => {
+  assert.deepEqual(placesOf([5, 12, -3, null, 12]), [3, 1, 4, 5, 1]);
+  // A tie below the lead, as in race 20261213-101900-6081 (lanes 1 and 7 both 0%, both 5th).
+  assert.deepEqual(placesOf([0, 2.52, 1.97, -19.71, -0.69, 3, 0, 1.12]), [5, 2, 3, 8, 7, 1, 5, 4]);
   assert.deepEqual(placesOf([null, 0, null]), [2, 1, 3]);
   // Anything that is not a finite number counts as no price.
   assert.deepEqual(placesOf([undefined, NaN, 1]), [2, 3, 1]);
