@@ -14,7 +14,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.ENV_FILE = path.join(os.tmpdir(), 'derby-states-no-env-file');
 
 const { createStatic, SECURITY } = await import(path.join(REPO, 'src/static.js'));
-const { summarize, computeStats } = await import(path.join(REPO, 'src/store.js'));
+const { summarize, computeStats, addToRecords } = await import(path.join(REPO, 'src/store.js'));
 const { placings } = await import(path.join(REPO, 'src/settle.js'));
 
 // The engine's own words (src/race.js), for the same messages on the page.
@@ -161,7 +161,7 @@ export function createHarness() {
     };
     const crowd = Object.fromEntries(race.runners.map((r) => [r.lane, o.crowd?.[r.lane] || 0]));
     if (o.pick && crowd[o.pick] !== undefined) crowd[o.pick] += 1;
-    return { race, src, ms, t0, crowd, picks: new Map(), lagSec: o.lagSec ?? null, void: !!o.void, photoChecked: o.photoChecked ?? null };
+    return { race, src, ms, t0, crowd, picks: new Map(), pick: o.pick ?? null, lagSec: o.lagSec ?? null, void: !!o.void, photoChecked: o.photoChecked ?? null };
   }
 
   function phaseAt(now) {
@@ -226,6 +226,21 @@ export function createHarness() {
       yourPick: null,
     };
   }
+
+  // The live race once its result is in, as the store keeps it, so the stats, the recent races
+  // and the player's record include it, as on the real server. A guest that picked through the
+  // page is in live.picks; the pick a check sets in local storage counts for any other guest.
+  function finished(now, guest = null) {
+    if (!live || live.void || !['result', 'idle'].includes(phaseAt(now))) return null;
+    const r = liveRace(now, phaseAt(now));
+    const picks = Object.fromEntries(live.picks);
+    if (live.pick && !(guest && live.picks.has(guest))) picks[guest || 'visitor'] = live.pick;
+    return { ...live.src, id: r.id, bellAt: r.bellAt, finishAt: r.finishAt, monkey: r.monkey, result: r.result, picks };
+  }
+  const racesNow = (now) => {
+    const done = finished(now);
+    return done ? [summarize(done), ...index] : index;
+  };
 
   function publicState(guest = null, now = Date.now()) {
     const phase = phaseAt(now);
@@ -310,8 +325,12 @@ export function createHarness() {
     }
     if (req.method === 'GET' && p === '/api/state') {
       const guest = url.searchParams.get('guest');
-      const s = publicState(guest);
-      s.you = { races: 0, wins: 0, beatMonkey: 0, lostToMonkey: 0, sameHorse: 0, deadHeat: 0, noResult: 0 };
+      const now = Date.now();
+      const s = publicState(guest, now);
+      const records = new Map();
+      const done = finished(now, guest);
+      if (done && guest) addToRecords(records, { ...done, picks: done.picks[guest] ? { [guest]: done.picks[guest] } : {} });
+      s.you = records.get(guest) || { races: 0, wins: 0, beatMonkey: 0, lostToMonkey: 0, sameHorse: 0, deadHeat: 0, noResult: 0 };
       return json(res, 200, s);
     }
     if (req.method === 'POST' && p === '/api/race') {
@@ -335,7 +354,7 @@ export function createHarness() {
       tick();
       return json(res, 200, { ok: true, lane });
     }
-    if (req.method === 'GET' && p === '/api/races') return json(res, 200, { races: index.slice(0, 30).map(({ tally, ...rest }) => rest) });
+    if (req.method === 'GET' && p === '/api/races') return json(res, 200, { races: racesNow(Date.now()).slice(0, 30).map(({ tally, ...rest }) => rest) });
     if (req.method === 'GET' && p.startsWith('/api/races/')) {
       const id = p.slice('/api/races/'.length);
       const race = id === 'latest' ? replays.get(index[0].id) : replays.get(id);
@@ -343,7 +362,7 @@ export function createHarness() {
       const { picks, ...rest } = race;
       return json(res, 200, { ...rest, players: Object.keys(picks || {}).length });
     }
-    if (req.method === 'GET' && p === '/api/stats') return json(res, 200, computeStats(index));
+    if (req.method === 'GET' && p === '/api/stats') return json(res, 200, computeStats(racesNow(Date.now())));
     if (req.method === 'GET' || req.method === 'HEAD') return site.serve(req, res, p);
     return json(res, 405, { error: 'Method not allowed.' });
   }

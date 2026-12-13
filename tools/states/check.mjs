@@ -386,9 +386,13 @@ try {
   const only = opt.only ? new RegExp(opt.only) : null;
   for (const c of CASES) {
     if (only && !only.test(c.name)) continue;
-    const info = c.base === 'real' ? {} : await setState(c.state, c.pick ? { pick: c.pick } : {});
+    // One size at a time, each on a fresh state, so a pick made in one browser never shows in the other.
     const sizes = c.sizes || ['1440', '390'];
-    const runs = await Promise.all(sizes.map((s) => runCase(c, s, info)));
+    const runs = [];
+    for (const s of sizes) {
+      const info = c.base === 'real' ? {} : await setState(c.state, c.pick ? { pick: c.pick } : {});
+      runs.push(await runCase(c, s, info));
+    }
     report.cases.push(...runs);
     const bad = runs.filter((r) => r.errors.length || r.csp.length || r.failed.length || r.otherHosts.length || r.shots.some((s) => s.overflowX));
     process.stdout.write(`${c.name}: ${bad.length ? 'PROBLEMS' : 'ok'}\n`);
