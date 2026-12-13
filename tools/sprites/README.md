@@ -79,7 +79,7 @@ With Chromium 159 (Playwright 1.66) and the inputs above, a second run gives byt
 
 ## What the sprite settings do
 
-- **Sheets.** One sheet per lane, `gallop-1.webp` to `gallop-8.webp`: 10 frames side by side, 384x240 each, one full gallop stride (the clip is 0.583 s). The horse faces right. Over all frames the runner sits inside x 17 to 364 and y 7 to 223 of a frame; y 223 is the ground line.
+- **Sheets.** One sheet per lane, `gallop-1.webp` to `gallop-8.webp`: 10 frames side by side, 384x240 each, one full gallop stride (the clip is 0.583 s). The horse faces right. Over all frames the runner and its outline sit inside x 15 to 366 and y 5 to 225 of a frame, and the hooves meet the ground near y 222 to 225.
 - **Shadow.** The runner sheets have no cast shadow. `gallop-shadow.webp` holds the shadow for the same 10 frames, black with soft alpha. It is the same for every lane, so the stage draws it under each horse with the same frame and position.
 - **Portraits.** `portrait-1.webp` to `portrait-8.webp`, 340x280, standing, three-quarter view. These keep their shadow.
 - **Coats and silks.** Each lane has its own coat, silks and cap. Lane 6 has black silks, so its horse is a light dun. The lane colours match `CLOTH` and `CLOTH_TEXT` in `public/track.js`.
