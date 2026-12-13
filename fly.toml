@@ -27,8 +27,9 @@ kill_timeout = 5
   # proxy sets (the server checks FLY_APP_NAME, which Fly sets). The rightmost X-Forwarded-For
   # entry is the app's own address on Fly, not the visitor's.
 
-  # Daily caps for a key shared with other apps. The measured race used about 170 credits
-  # (6 Dec 2026), so 25 races come to about 4,250.
+  # Daily caps for a key shared with other apps. A race used about 170 credits on 6 Dec 2026 and
+  # about 181 on 13 Dec, so 25 races come to about 4,250 to 4,535. No race starts once the day
+  # passes 4,500.
   MAX_RACES_PER_DAY = '25'
   MAX_CREDITS_PER_DAY = '4500'
 
