@@ -189,6 +189,7 @@ Every variable the app reads is in `.env.example`, with its default. The ones mo
 - `public/app.js` follows the server's state and picks the screen for each phase: the pick screen in the paddock, the race, then the result.
 - `public/view.js` holds the race screen's rules: places, where each horse stands, the board's order and the pins. `public/stage.js` draws the track in a canvas from the sprites in `public/assets/`, and `public/track.js` puts the stage and the board on the page.
 - `tools/sprites/` renders the sprites from 3D models (see its README). The models are not in the repo.
+- `tools/states/` serves the page with a fake API played from `docs/races/`, so every state can be seen and screenshot without a key (see its README).
 
 ## Licence
 

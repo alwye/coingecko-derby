@@ -24,6 +24,8 @@ CLAUDE.md
 # Sprite tools: downloaded models and three.js stay local (see tools/sprites/README.md)
 tools/sprites/models/
 tools/sprites/vendor/
+# State harness screenshots and reports (tools/states/README.md)
+tools/states/shots/
 
 # macOS
 .DS_Store
