@@ -8,18 +8,30 @@ export const CLOTH = ['#d62828', '#f4f4f0', '#1d4ed8', '#facc15', '#15803d', '#1
 export const CLOTH_TEXT = ['#ffffff', '#111111', '#ffffff', '#111111', '#ffffff', '#facc15', '#111111', '#111111'];
 
 const ASSETS = '/assets';
+// Bump when the sprites or scenery are rendered again: /assets/ is cached for a week, and a new
+// stage.js must not draw an old sheet.
+export const ASSET_VERSION = '2';
+const asset = (path) => `${ASSETS}/${path}?v=${ASSET_VERSION}`;
 // Gallop sheets: 10 frames side by side, 384x240 each, horse facing right, one stride in 0.583 s.
 // Anchors measured on the rendered frames: nose tip, hooves on the ground, top of the
 // jockey's head, and the saddle cloth.
 const FRAME_W = 384, FRAME_H = 240, FRAMES = 10, GALLOP_S = 0.583;
 const NOSE_X = 352, FEET_Y = 222, HEAD_X = 270, HEAD_Y = 7;
+// At the gate the horses stand still on this frame (legs gathered), with a small bob.
+const GATE_FRAME = 4;
 const CLOTH_BOX = { x: 170, y: 90, w: 77, h: 54 };
 // Portraits (340x280, standing) stand in for a horse whose sheet did not load.
 const PORTRAIT = { w: 340, h: 280, nose: 294, feet: 274, headX: 206, headY: 49, cloth: { x: 137, y: 126, w: 62, h: 62 } };
 // Never draw an image above this many device pixels per source pixel: past it the sprites go soft.
 const MAX_UPSCALE = 1.25;
-// Step down when frames average over 25 ms for 2 s.
-const SLOW_FRAME_MS = 25, SLOW_WINDOW_MS = 2000, SETTLE_MS = 1500;
+// Step down when frames average over 25 ms for 2 s and the stage's own work takes a good part
+// of each frame. A device that caps the frame rate (a battery saver at 30 fps) does little work
+// per frame, so it keeps the full look.
+const SLOW_FRAME_MS = 25, SLOW_WINDOW_MS = 2000, SETTLE_MS = 1500, SLOW_WORK_SHARE = 0.4;
+// A pin keeps its shown or hidden state at least this long, so pins do not blink.
+const PIN_HOLD_MS = 600;
+// The fastest a horse moves on screen, as a share of the pack span per second.
+const MAX_RUN = 0.6;
 
 const SCENERY = {
   stands: 'scenery/stands.webp', trees: 'scenery/trees.webp', rail: 'scenery/rail.webp', flag: 'scenery/flag.webp',
@@ -88,7 +100,7 @@ export class Stage {
   // ---- loading
 
   loadScenery() {
-    return Promise.allSettled(Object.entries(SCENERY).map(([name, path]) => loadImage(`${ASSETS}/${path}`).then((img) => {
+    return Promise.allSettled(Object.entries(SCENERY).map(([name, path]) => loadImage(asset(path)).then((img) => {
       this.img[name] = img;
       if (name === 'monkey') this.makeMonkeyBadge();
       this.bgDirty = true;
@@ -100,6 +112,7 @@ export class Stage {
     this.runners = runners;
     this.n = runners.length;
     this.anim = runners.map((_, i) => (i * 0.37) % 1);
+    this.pinState = new Map();
     this.reset();
     this.st = { b: 0, values: runners.map(() => 0), leader: null, phase: 'pre', gallop: false, rate: 0, marks: {} };
     this.quietUntil = performance.now() + SETTLE_MS;
@@ -111,7 +124,7 @@ export class Stage {
     // or failed, slides along as its portrait.
     for (const r of runners) this.loadPortrait(r.lane);
     this.scenery.then(() => {
-      if (!this.shadow) loadImage(`${ASSETS}/sprites/gallop-shadow.webp`, true).then((img) => { this.shadow = img; }, () => {});
+      if (!this.shadow) loadImage(asset('sprites/gallop-shadow.webp'), true).then((img) => { this.shadow = img; }, () => {});
       for (const r of runners) this.loadSheet(r.lane);
     });
     this.onChange?.();
@@ -121,7 +134,7 @@ export class Stage {
     const s = this.sheets.get(lane);
     if (s.img || s.busy) return;
     s.busy = true;
-    loadImage(`${ASSETS}/sprites/gallop-${lane}.webp`, true).then((img) => {
+    loadImage(asset(`sprites/gallop-${lane}.webp`), true).then((img) => {
       s.img = img;
       s.state = 'ok';
     }, () => {
@@ -135,7 +148,7 @@ export class Stage {
     const s = this.sheets.get(lane);
     if (s.portrait || s.portraitBusy) return;
     s.portraitBusy = true;
-    loadImage(`${ASSETS}/sprites/portrait-${lane}.webp`).then((img) => { s.portrait = img; }, () => { s.portraitBusy = false; });
+    loadImage(asset(`sprites/portrait-${lane}.webp`)).then((img) => { s.portrait = img; }, () => { s.portraitBusy = false; });
   }
 
   // True while a sheet for this race is still on its way.
@@ -273,31 +286,35 @@ export class Stage {
 
   frame(now, dt) {
     if (this.hidden) return; // the ResizeObserver in track.js calls resize() when it shows again
-    this.watch(now, dt);
+    const t0 = performance.now();
     this.update(Math.min(0.1, dt / 1000), now);
     this.draw(now);
+    this.watch(now, dt, performance.now() - t0);
   }
 
   // Frame-time watch for the step-down. A gap over 250 ms is a hidden tab, not a slow device.
-  watch(now, dt) {
+  // work is the time this frame's update and draw took.
+  watch(now, dt, work) {
     const w = this.win;
-    if (this.level >= 2 || !this.n || dt > 250 || now < this.quietUntil) { w.start = now; w.sum = 0; w.count = 0; return; }
+    if (this.level >= 2 || !this.n || dt > 250 || now < this.quietUntil) { w.start = now; w.sum = 0; w.work = 0; w.count = 0; return; }
     w.sum += dt;
+    w.work = (w.work || 0) + work;
     w.count += 1;
     if (now - w.start < SLOW_WINDOW_MS) return;
-    if (w.sum / w.count > SLOW_FRAME_MS) {
+    if (w.sum / w.count > SLOW_FRAME_MS && w.work / w.sum > SLOW_WORK_SHARE) {
       this.level += 1;
       if (this.level >= 2) { this.dprCap = 1; this.resize(); }
       this.bgDirty = true;
       this.quietUntil = now + SETTLE_MS;
     }
-    w.start = now; w.sum = 0; w.count = 0;
+    w.start = now; w.sum = 0; w.work = 0; w.count = 0;
   }
 
   update(dt, now) {
     const L = this.L, st = this.st;
     if (!L) return;
-    const want = st.phase === 'pre' ? 0.22 : st.phase === 'post' ? 0.12 : st.gallop ? 1 : 0.4;
+    // At the gate nothing moves: the ground and the horses wait for the bell.
+    const want = st.phase === 'pre' ? 0 : st.phase === 'post' ? 0.12 : st.gallop ? 1 : 0.4;
     const rate = st.phase === 'post' ? 0.9 : 2.2;
     this.speed += (want - this.speed) * (1 - Math.exp(-dt * rate));
     this.ground += L.groundSpeed * this.speed * dt;
@@ -307,16 +324,21 @@ export class Stage {
     if (held) tg = holdToBoard(tg, st.order);
     const before = this.x.slice();
     // A short ease only smooths jumps (a price that comes back); the values are eased already.
+    // A horse never skates faster than MAX_RUN pack spans a second.
+    const cap = L.packSpan * MAX_RUN * dt;
     for (let i = 0; i < this.n; i++) {
       const prev = before[i];
-      this.x[i] = prev === null || prev === undefined ? tg[i] : prev + (tg[i] - prev) * (1 - Math.exp(-dt * 12));
+      if (prev === null || prev === undefined) { this.x[i] = tg[i]; continue; }
+      const step = (tg[i] - prev) * (1 - Math.exp(-dt * 12));
+      this.x[i] = prev + Math.max(-cap, Math.min(cap, step));
     }
     // The ease must not undo the hold just after the board changes: the drawn order is the board's too.
     if (held) this.x = holdToBoard(this.x, st.order);
     for (let i = 0; i < this.n; i++) {
       const prev = before[i];
       const gain = prev === null || prev === undefined ? 0 : (this.x[i] - prev) / Math.max(dt, 1e-3);
-      const animRate = (0.35 + 0.65 * this.speed) * (1 + Math.max(-0.2, Math.min(0.25, gain / 400)));
+      // The stride follows the ground speed and the horse's own run over it; at the gate it stops.
+      const animRate = this.speed < 0.02 ? 0 : (0.35 + 0.65 * this.speed) * (1 + Math.max(-0.2, Math.min(0.25, gain / 400)));
       this.anim[i] = (this.anim[i] + (dt / GALLOP_S) * animRate) % 1;
     }
     if (this.speed > 0.15 && !this.lite) this.kickDust(dt);
@@ -359,9 +381,49 @@ export class Stage {
     return lane === null || lane === undefined ? -1 : this.runners.findIndex((r) => r.lane === lane);
   }
 
+  // The last stretch and after the post: the top three's pins always show, and the leader is drawn on top.
+  get late() { return this.st.phase === 'post' || (this.st.phase === 'run' && this.st.b >= 0.9); }
+
+  // Back lane to front, then the leader in the last stretch, then the visitor's pick.
+  drawOrder(lead) {
+    const you = this.indexOf(this.st.marks?.you);
+    const top = this.late && lead >= 0 && lead !== you ? lead : -1;
+    const out = [];
+    for (let i = 0; i < this.n; i++) if (i !== you && i !== top) out.push(i);
+    if (top >= 0) out.push(top);
+    if (you >= 0) out.push(you);
+    return out;
+  }
+
+  // The sprite frame horse i shows: the gallop, or one held frame while it waits at the gate.
+  frameOf(i) {
+    if (this.st.phase === 'pre' && this.speed < 0.05) return GATE_FRAME;
+    return Math.floor(this.anim[i] * FRAMES) % FRAMES;
+  }
+
+  // A grey copy of an image, for a horse with no price: opaque, so the rail does not show through.
+  grey(img) {
+    this.greys = this.greys || new WeakMap();
+    let c = this.greys.get(img);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'saturation';
+    g.fillStyle = '#808080'; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(200,205,210,0.28)'; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(img, 0, 0);
+    this.greys.set(img, c);
+    return c;
+  }
+
   draw(now) {
     const g = this.g, L = this.L, W = this.w, H = this.h, st = this.st;
     if (!L) return;
+    this.now = now;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
@@ -408,31 +470,34 @@ export class Stage {
       for (let yy = 0, r = 0; yy < hgt; yy += q, r++) g.fillRect(fx - q + (r % 2) * q, top + yy, q, Math.min(q, hgt - yy));
       g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(fx + q, top, 3, hgt);
       this.drawFlag(fx, L.trackTop + 4, this.phone ? 0.2 : 0.36);
+      // The front flag goes under the horses, so it never pokes into the pack.
+      this.drawFlag(fx + (this.phone ? 6 : 10), L.trackBot + (this.phone ? 6 : 10), this.phone ? 0.24 : 0.42);
     }
     const sx = this.startLineX();
     if (this.n && sx !== null && sx > -20 && sx < W + 20) {
       g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(sx - 2, L.trackTop + 2, 4, L.trackBot - L.trackTop);
     }
 
-    // Ground effects first, then horses from the back lane to the front.
+    // Ground effects, speed lines and dust first, then the horses from the back lane to the
+    // front. Your pick, and the leader in the last stretch, go on top so they are never hidden.
     const lead = st.phase === 'pre' ? -1 : this.indexOf(st.leader);
     for (let i = 0; i < this.n; i++) this.drawGround(i, i === lead);
-    for (let i = 0; i < this.n; i++) this.drawHorse(i);
-    for (const p of this.parts) {
-      g.globalAlpha = (1 - p.life / p.max) * 0.85; g.fillStyle = p.c;
-      g.fillRect(p.x - p.r / 2, p.y - p.r / 2, p.r, p.r);
-    }
-    g.globalAlpha = 1;
     g.lineCap = 'round';
     for (const k of this.streaks) {
-      const a = Math.sin((k.life / k.max) * Math.PI) * 0.7;
+      const a = Math.sin((k.life / k.max) * Math.PI) * 0.6;
       g.strokeStyle = `rgba(255,255,255,${a.toFixed(3)})`; g.lineWidth = this.phone ? 1.2 : 2;
       g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.x - k.len, k.y); g.stroke();
     }
+    for (const p of this.parts) {
+      g.globalAlpha = (1 - p.life / p.max) * 0.55; g.fillStyle = p.c;
+      g.beginPath(); g.arc(p.x, p.y, p.r * 0.6, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+    for (const i of this.drawOrder(lead)) this.drawHorse(i);
     this.drawPins(lead);
 
-    // front rail and foreground
-    if (showFinish) this.drawFlag(fx + (this.phone ? 6 : 10), L.trackBot + (this.phone ? 6 : 10), this.phone ? 0.24 : 0.42);
+    // front rail and foreground: grass from the turf's edge down, then the rail on it
+    g.fillStyle = '#3f7a2f'; g.fillRect(0, L.trackBot + 2, W, H - L.trackBot - 2);
     this.drawRail(L.trackBot + (this.phone ? 7 : 12), L.railFront, 1.06);
     g.fillStyle = '#3f7a2f'; g.fillRect(0, L.trackBot + (this.phone ? 7 : 12), W, H);
     g.fillStyle = this.paint.fg; g.fillRect(0, L.trackBot, W, H - L.trackBot);
@@ -562,9 +627,10 @@ export class Stage {
     return 'cloth';
   }
 
+  // A runner with no price is drawn grey, with a NO PRICE tag by its pin.
   faded(i) {
     const v = this.st.values[i];
-    return v === null || v === undefined || v <= -50;
+    return v === null || v === undefined;
   }
 
   // The leader's glow and the shared cast shadow, under every horse before any horse is drawn.
@@ -580,10 +646,8 @@ export class Stage {
       g.fillStyle = gl; g.beginPath(); g.ellipse(nx - 170 * s, y - 2 * s, 200 * s, 34 * s, 0, 0, Math.PI * 2); g.fill();
     }
     if (this.shadow && this.kindOf(i) === 'sheet') {
-      const f = Math.floor(this.anim[i] * FRAMES) % FRAMES;
-      if (this.faded(i)) g.globalAlpha = 0.55;
+      const f = this.frameOf(i);
       g.drawImage(this.shadow, f * FRAME_W, 0, FRAME_W, FRAME_H, nx - NOSE_X * s, y - FEET_Y * s, FRAME_W * s, FRAME_H * s);
-      g.globalAlpha = 1;
     }
   }
 
@@ -595,15 +659,17 @@ export class Stage {
     const y = L.laneY[i];
     const lane = this.runners[i].lane;
     const sheet = this.sheets.get(lane);
-    if (this.faded(i)) g.globalAlpha = 0.55;
+    const grey = this.faded(i);
     const kind = this.kindOf(i);
     if (kind === 'sheet') {
-      const f = Math.floor(this.anim[i] * FRAMES) % FRAMES;
-      g.drawImage(sheet.img, f * FRAME_W, 0, FRAME_W, FRAME_H, nx - NOSE_X * s, y - FEET_Y * s, FRAME_W * s, FRAME_H * s);
+      const f = this.frameOf(i);
+      // At the gate a horse breathes: a bob of under a pixel.
+      const bob = this.st.phase === 'pre' && this.speed < 0.05 ? Math.sin((this.now || 0) / 420 + i * 1.7) * 0.8 : 0;
+      g.drawImage(grey ? this.grey(sheet.img) : sheet.img, f * FRAME_W, 0, FRAME_W, FRAME_H, nx - NOSE_X * s, y - FEET_Y * s + bob, FRAME_W * s, FRAME_H * s);
     } else if (kind === 'portrait') {
       // Slides along with a small bob in step with the gallop clock.
       const bob = Math.abs(Math.sin(this.anim[i] * Math.PI * 2)) * 4 * s * this.speed;
-      g.drawImage(sheet.portrait, nx - PORTRAIT.nose * s, y - PORTRAIT.feet * s - bob, PORTRAIT.w * s, PORTRAIT.h * s);
+      g.drawImage(grey ? this.grey(sheet.portrait) : sheet.portrait, nx - PORTRAIT.nose * s, y - PORTRAIT.feet * s - bob, PORTRAIT.w * s, PORTRAIT.h * s);
     } else {
       const k = clothOf(lane);
       const w = 120 * s, h = 90 * s;
@@ -617,7 +683,6 @@ export class Stage {
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(String(lane), nx - w / 2, y - 40 * s - h / 2 + 2);
     }
-    g.globalAlpha = 1;
   }
 
   // Head and saddle cloth of horse i, in CSS px.
@@ -640,9 +705,11 @@ export class Stage {
     };
   }
 
-  // Number pins over the horses, with YOU and the Monkey's badge beside them. view.js decides
-  // which pins show and how far each one lifts; a stem ties each pin to its own horse. While the
-  // horses stand in one column (the gate), each pin goes in front of its horse's nose if all fit.
+  // Number pins over the horses, with YOU, the Monkey's badge and NO PRICE beside them. view.js
+  // decides which pins show and how far each one lifts; a stem ties each pin to its own horse.
+  // While the horses stand in one column (the gate), each pin goes in front of its horse's nose
+  // if all fit. A pin keeps its shown or hidden state for PIN_HOLD_MS, and in the last stretch
+  // the top three's pins always show.
   drawPins(leadIndex) {
     const g = this.g, L = this.L, st = this.st;
     this.pins = [];
@@ -652,6 +719,7 @@ export class Stage {
     const ph = L.pin, pw = L.pin, gap = 3;
     g.font = `900 ${L.pinFont - 2}px ${PIN_FONT}`;
     const yw = g.measureText('YOU').width + (this.phone ? 8 : 12);
+    const nw = g.measureText('NO PRICE').width + (this.phone ? 8 : 12);
     const boxes = [], cloths = [], extra = [];
     for (let i = 0; i < this.n; i++) {
       const nx = this.x[i];
@@ -660,7 +728,7 @@ export class Stage {
       const a = this.anchors(i);
       cloths.push({ lane, ...a.cloth });
       sky = Math.min(sky, a.hy);
-      const mw = (marks.monkey === lane ? ph + gap : 0) + (marks.you === lane ? yw + gap : 0);
+      const mw = (marks.monkey === lane ? ph + gap : 0) + (marks.you === lane ? yw + gap : 0) + (this.faded(i) ? nw + gap : 0);
       const left = a.hx + pw / 2 + mw > this.w - 4;
       const x = left ? a.hx - pw / 2 - mw : a.hx - pw / 2;
       boxes.push({ lane, x, y: a.hy - L.stem - ph, w: pw + mw, h: ph });
@@ -678,9 +746,21 @@ export class Stage {
       });
       if (!pinsFitBeside(beside, cloths, { leader, crownH: L.crown, width: this.w - 4 })) beside = null;
     }
+    const now = this.now || 0;
+    const held = this.pinState || (this.pinState = new Map());
+    const keep = [], hide = [];
+    if (this.late && st.order) for (const i of st.order.slice(0, 3)) keep.push(this.runners[i].lane);
+    for (const e of extra) {
+      const was = held.get(e.lane);
+      if (was && now - was.since < PIN_HOLD_MS) (was.show ? keep : hide).push(e.lane);
+    }
     const pins = beside
       ? beside.map((p) => ({ ...p, show: true, lift: 0 }))
-      : declutterPins(boxes, cloths, { you: marks.you, monkey: marks.monkey, leader, crownH: L.crown }).pins;
+      : declutterPins(boxes, cloths, { you: marks.you, monkey: marks.monkey, leader, keep, hide, crownH: L.crown, maxLift: ph }).pins;
+    for (const p of pins) {
+      const was = held.get(p.lane);
+      if (!was || was.show !== p.show) held.set(p.lane, { show: p.show, since: now });
+    }
     let crown = null;
     pins.forEach((p, k) => {
       const e = extra[k];
@@ -718,6 +798,13 @@ export class Stage {
         g.fillStyle = '#1b1300';
         g.font = `900 ${L.pinFont - 2}px ${PIN_FONT}`;
         g.fillText('YOU', mx + yw / 2, p.y + ph / 2 + 1);
+        mx += yw + gap;
+      }
+      if (this.faded(e.i)) {
+        g.fillStyle = 'rgba(20,28,24,0.85)'; this.rr(mx, p.y, nw, ph, 5); g.fill();
+        g.fillStyle = '#e6ece8';
+        g.font = `900 ${L.pinFont - 2}px ${PIN_FONT}`;
+        g.fillText('NO PRICE', mx + nw / 2, p.y + ph / 2 + 1);
       }
     });
     if (crown) this.drawCrown(crown.x, crown.y - 3);
