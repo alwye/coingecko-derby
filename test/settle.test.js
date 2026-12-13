@@ -114,6 +114,20 @@ test('settleRunner uses the trade tapes and links both trades', () => {
   assert.equal(r.finish.tx, 'finishTx');
 });
 
+test('settleRunner gives 0% when the pool did not trade between the bell and the finish', () => {
+  // Bell reference: the trade nearest the median of the last 30 s (mid, 1.0). With no trade in
+  // the race, the finish would otherwise pin the last trade before the bell (last, 1.3): +30%.
+  const quiet = (at) => tape([raw(-1, 1.3, { tx: 'last' }), raw(-2, 1.0, { tx: 'mid' }), raw(-3, 0.9)], at);
+  const r = settleRunner({
+    start: quiet(20), finish: quiet(80), bellAt: T0, finishAt: T0 + 60_000,
+    bellPrice: 9, finishPrice: 9, currentAtBell: true, currentAtFinish: true,
+  });
+  assert.equal(r.pct, 0);
+  assert.equal(r.start.tx, 'mid');
+  assert.equal(r.finish.tx, 'mid');
+  assert.equal(r.activity.trades, 0);
+});
+
 test('settleRunner falls back to feed prices when the tapes cannot settle', () => {
   const lagging = tape([raw(-90, 1)], 10);
   const r = settleRunner({ start: lagging, finish: lagging, bellAt: T0, finishAt: T0 + 60_000, bellPrice: 2, finishPrice: 3 });

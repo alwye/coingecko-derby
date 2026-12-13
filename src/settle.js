@@ -150,7 +150,9 @@ export function settleRunner({ start, finish, bellAt, finishAt, bellPrice, finis
   let b = null;
   if (startPin && finishPin) {
     a = startPin;
-    b = finishPin;
+    // No trade between the bell and the finish: the price did not move, so both ends use the
+    // start trade (0%), not the last trade before the bell against the bell's reference trade.
+    b = finishPin.at <= Math.floor(bellAt / 1000) * 1000 ? startPin : finishPin;
   } else if (bellPrice > 0 && finishPrice > 0) {
     a = { price: bellPrice, tx: null, source: 'feed' };
     b = { price: finishPrice, tx: null, source: 'feed' };

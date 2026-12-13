@@ -1099,7 +1099,7 @@ async function shareResult(race) {
   const lines = [`Long Tail Derby. ${raceName(race)}.`, officialLine(race)];
   if (mine) lines.push(`My pick, #${mine}, ${end(mine)}. The Monkey's pick, #${m}, ${end(m)}.`);
   else lines.push(`The Monkey's pick, #${m}, ${end(m)}.`);
-  lines.push('No money involved.');
+  lines.push('Prices and trades: Powered by Coingecko API. No money involved.');
   const text = lines.join('\n');
   const url = `${location.origin}/race/${race.id}`;
   if (navigator.share) {

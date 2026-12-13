@@ -43,7 +43,7 @@ Needs Node 22.4 or later (tested on 22.23 and 26.11) and a Coingecko API key on 
 ```sh
 git clone https://github.com/alwye/coingecko-derby.git
 cd coingecko-derby
-npm test               # 94 tests, no key, no network
+npm test               # 95 tests, no key, no network
 cp .env.example .env   # put your key after COINGECKO_API_KEY=
 npm start              # open http://127.0.0.1:3000
 ```
@@ -125,7 +125,7 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 - The stream runs a few seconds behind the chain, so live positions can differ from the official result, as with the +49.2% and +76.2% above.
 - The trade API runs behind too. Race `20261206-053821-1646` recorded a lag of about 5 seconds. In race `20261206-053115-47b1` no pool's trades caught up within the 90-second wait then (it is 3 minutes now), so all eight settled on feed prices and are marked so. On its result page their trade counts read "not available". On 13 Dec the lag recorded with each result was 10 seconds or less in 18 of the 24 races and 15 or 17 in two more. In the other 4 it read 43 to 118 seconds, because 3 or 4 of the 8 pools had no trade in the race's last 30 seconds. All 192 runners that day settled on trades.
-- A pool with no trade during the race has both pins from before the bell. That happened to 10 runners. 7 of them pinned the same trade at both ends and show 0%. The other 3 show a small move, +1.7% to +3.5%, though their pool did not trade in the race.
+- A pool with no trade during the race has both pins from before the bell. That happened to 10 runners in the saved races. 7 of them pinned the same trade at both ends and show 0%. The other 3 show a small move, +1.7% to +3.5%, though their pool did not trade in the race: the bell's reference trade against the last trade before the bell. Since 13 Dec such a runner gets 0%, with the bell's trade at both ends. The saved results are kept as recorded.
 - In race `20261206-042844-b376` the live prices of all eight runners did not change from 12 s to 70 s after the bell, so the horses held still in that stretch. The cause was not checked.
 - Token info gave no holder count and a creator holding of 0% for all 32 runners on 6 Dec. On 13 Dec it gave a holder count for 48 of the 192 runners. That day the creator held none for 136 runners and some for 17. For the 39 Meteora DAMM v2 runners token info named no creator. A card with no holder count has no holder line. "Creator holds none" makes the creator part of the form score 0, and "Creator unknown" makes it 0.5.
 - Cards flag 8 or more trades per wallet in the last hour. 49 of the 224 recorded runners had that flag. The one-sided-flow rule drops pools where one side outnumbers the other ten to one.
@@ -136,7 +136,7 @@ In all 28 recorded races the Monkey's lane came from a block, and the same comma
 
 ## Tests
 
-`npm test` runs 94 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
+`npm test` runs 95 tests with `node:test` on Node 22 and 26. They need no key and no network. They cover:
 
 - settlement: reference trades, waiting for the trade API, the feed-price fallback, trade counts, placings and dead heats
 - the field rules, the form score, the Monkey's draw and the name filter
