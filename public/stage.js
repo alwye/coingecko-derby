@@ -302,12 +302,19 @@ export class Stage {
     this.speed += (want - this.speed) * (1 - Math.exp(-dt * rate));
     this.ground += L.groundSpeed * this.speed * dt;
     // Spots from the % changes; a pass waits until the board shows it, so both agree.
+    const held = this.n > 0 && st.order?.length === this.n;
     let tg = this.n ? noseTargets(st.values, st.b, L) : [];
-    if (st.order?.length === this.n) tg = holdToBoard(tg, st.order);
+    if (held) tg = holdToBoard(tg, st.order);
+    const before = this.x.slice();
+    // A short ease only smooths jumps (a price that comes back); the values are eased already.
     for (let i = 0; i < this.n; i++) {
-      const prev = this.x[i];
-      // A short ease only smooths jumps (a price that comes back); the values are eased already.
+      const prev = before[i];
       this.x[i] = prev === null || prev === undefined ? tg[i] : prev + (tg[i] - prev) * (1 - Math.exp(-dt * 12));
+    }
+    // The ease must not undo the hold just after the board changes: the drawn order is the board's too.
+    if (held) this.x = holdToBoard(this.x, st.order);
+    for (let i = 0; i < this.n; i++) {
+      const prev = before[i];
       const gain = prev === null || prev === undefined ? 0 : (this.x[i] - prev) / Math.max(dt, 1e-3);
       const animRate = (0.35 + 0.65 * this.speed) * (1 + Math.max(-0.2, Math.min(0.25, gain / 400)));
       this.anim[i] = (this.anim[i] + (dt / GALLOP_S) * animRate) % 1;
