@@ -121,6 +121,13 @@ function crowdLane(counts) {
   return tie ? null : best;
 }
 
+// The recorded result with its pinned trades moved by the same time as the bell, so each trade
+// keeps its place against the bell (the page checks whether the finish trade came after it).
+function tradesFrom(result, by) {
+  const move = (p) => (p && Number.isFinite(p.at) ? { ...p, at: p.at + by } : p);
+  return { ...result, runners: result.runners.map((x) => ({ ...x, start: move(x.start), finish: move(x.finish) })) };
+}
+
 export function createHarness() {
   const site = createStatic(path.join(REPO, 'public'));
   const replays = new Map(recorded);
@@ -222,7 +229,7 @@ export function createHarness() {
       frames: bellAt ? framesUpTo(now) : [],
       photo,
       crowd,
-      result: done ? { ...src.result, crowd, crowdLane: cl, pickCount: cl ? crowd[cl] : 0 } : null,
+      result: done ? { ...tradesFrom(src.result, bellAt - src.bellAt), crowd, crowdLane: cl, pickCount: cl ? crowd[cl] : 0 } : null,
       yourPick: null,
     };
   }
