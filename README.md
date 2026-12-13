@@ -54,7 +54,7 @@ Press **Call the next race**. The paddock opens a few seconds later, the bell go
 
 **Races need a paid key.** The field comes from the pool megafilter and the creator records from wallet PnL, and both endpoints are only on the Analyst, Lite, Pro and Enterprise plans. Live prices come from the Coingecko WebSocket, which is on paid plans only. The app calls the Pro API host, so a Demo key is refused. The free Long Tail Analyst key should work. If the API refuses the key, the race is called off and the page says the key was refused. (Plan details from docs.coingecko.com, checked 2026-12-07.)
 
-**To watch the 28 races in `docs/races/` without a paid key:**
+**To watch the 28 races in `docs/races/` without a paid key,** open one on the hosted site, for example https://derby.darkarbs.com/race/20261213-071900-5819, or run:
 
 ```sh
 npm run replay   # open http://127.0.0.1:3000/race/20261213-071900-5819
