@@ -2,7 +2,7 @@
 // rules in view.js. app.js gives it the field, the marks, the % values and a progress function.
 import * as f from './format.js';
 import { Stage, CLOTH, CLOTH_TEXT } from './stage.js';
-import { boardOrder, prebellPlaces } from './view.js';
+import { boardOrder, prebellPlaces, allLevel, boardLeader } from './view.js';
 
 export { CLOTH, CLOTH_TEXT };
 
@@ -88,7 +88,13 @@ export class Track {
     this.boardNote.hidden = true;
     head.append(el('span', null, 'Place'), this.boardNote, el('span', null, 'Price change since the bell'));
     this.tower = el('ol', 'tower');
-    this.board.replaceChildren(head, this.tower);
+    // The place labels stay put in their slots while the rows slide under them, so a label
+    // never shows out of order mid-slide.
+    this.slots = el('ol', 'slots');
+    this.slots.setAttribute('aria-hidden', 'true');
+    const box = el('div', 'tower-box');
+    box.append(this.tower, this.slots);
+    this.board.replaceChildren(head, box);
 
     // Visually hidden; screen readers hear who leads and where the visitor's pick is.
     this.say = el('p', 'sr-only');
@@ -153,19 +159,26 @@ export class Track {
     this.tower.style.setProperty('--n', this.runners.length);
     // A new field replaces the old rows; they would otherwise stay under the new ones.
     this.tower.replaceChildren();
+    this.slotEls = this.runners.map((_, k) => {
+      const s = el('li', 'slot', '–');
+      s.style.setProperty('--k', k);
+      return { el: s, label: '–', cls: '' };
+    });
+    this.slots.replaceChildren(...this.slotEls.map((x) => x.el));
     this.rows = this.runners.map((r, i) => {
       const row = el('li', 'row');
       row.style.setProperty('--cloth', CLOTH[(r.lane - 1) % 8]);
       row.style.setProperty('--cloth-text', CLOTH_TEXT[(r.lane - 1) % 8]);
       row.style.setProperty('--k', i);
-      const pos = el('span', 'pos', '–');
+      // The place shows in the slot column over the row (see slots), and here for screen readers.
+      const pos = el('span', 'pos');
       const name = el('span', 'r-name');
       name.append(el('span', 'r-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)));
       const marks = el('span', 'r-marks');
       const pct = el('span', 'r-pct', f.pct(0));
       row.append(pos, clothBadge(r.lane), avatar(r), name, marks, pct);
       this.tower.append(row);
-      return { row, pos, marks, pct, k: i, label: '–', text: f.pct(0), cls: '', risingUntil: 0 };
+      return { row, pos, marks, pct, k: i, label: '', text: f.pct(0), cls: '', risingUntil: 0 };
     });
     this.dots = this.runners.map((r) => {
       const d = el('i');
@@ -218,18 +231,29 @@ export class Track {
     this.boardNote.hidden = !text;
   }
 
-  // What the board shows now, for the duel box and the checks.
+  // What the board shows now, for the duel box, the caller and the checks: the order, the value
+  // each row shows, the place labels and the lane in front (null while the top is level).
   snapshot() {
     const s = this.boardState;
     return {
       b: this.b,
       phase: this.phase,
-      values: this.disp.slice(),
+      values: s ? s.values.slice() : this.runners.map(() => 0),
       order: s ? s.order.slice() : this.runners.map((_, i) => i),
       places: s ? s.places.slice() : this.runners.map((_, i) => i + 1),
-      labels: s ? prebellPlaces(s.places, this.b, this.disp) : this.runners.map(() => '–'),
+      labels: s ? prebellPlaces(s.places, this.b, s.values) : this.runners.map(() => '–'),
       leader: this.leaderLane,
+      level: !!this.level,
+      committedAt: s ? s.committedAt : null,
     };
+  }
+
+  // Bring the board up to date now, as at the official result.
+  flush() {
+    if (!this.runners.length) return;
+    const now = performance.now();
+    this.lastBoard = now;
+    this.updateBoard(now, true);
   }
 
   measure() {
@@ -336,43 +360,50 @@ export class Track {
   updateBoard(now, changed) {
     const post = this.phase === 'post';
     this.boardState = boardOrder(this.boardState, this.disp, now, { final: post });
-    const { order, places, rising, committedAt } = this.boardState;
+    const { order, places, rising, committedAt, values } = this.boardState;
     if (committedAt !== this.lastCommit) {
       this.lastCommit = committedAt;
       for (const i of rising) this.rows[i].risingUntil = now + SLIDE_MS + 80;
     }
-    const labels = prebellPlaces(places, this.b, this.disp);
+    const labels = prebellPlaces(places, this.b, values);
+    // No leader while every priced horse shows the same change (the first seconds of a race),
+    // or while the top two rows show the same value.
+    this.level = allLevel(values);
+    const lead = boardLeader(this.boardState);
+    this.leaderLane = this.b > 0 && lead >= 0 && !this.level ? this.runners[lead].lane : null;
     order.forEach((i, k) => {
       const R = this.rows[i];
       if (R.k !== k) { R.k = k; R.row.style.setProperty('--k', k); }
+      const S = this.slotEls[k];
+      const p = labels[i] === '–' ? 0 : places[i];
+      const cls = `slot${p >= 1 && p <= 3 ? ` p${p}` : ''}`;
+      if (S.label !== labels[i]) {
+        S.label = labels[i];
+        const m = labels[i].match(/^(\d+)(\D+)$/);
+        if (m) S.el.replaceChildren(m[1], el('sup', null, m[2]));
+        else S.el.replaceChildren(labels[i]);
+      }
+      if (S.cls !== cls) { S.cls = cls; S.el.className = cls; }
     });
     this.rows.forEach((R, i) => {
-      const v = this.disp[i];
-      if (R.label !== labels[i]) {
-        R.label = labels[i];
-        const m = labels[i].match(/^(\d+)(\D+)$/);
-        if (m) R.pos.replaceChildren(m[1], el('sup', null, m[2]));
-        else R.pos.replaceChildren(labels[i]);
-      }
+      const v = values[i];
+      const label = labels[i] === '–' ? '' : labels[i];
+      if (R.label !== label) { R.label = label; R.pos.textContent = label; }
       const text = v === null ? 'no price' : f.pct(v);
       if (R.text !== text) { R.text = text; R.pct.textContent = text; }
-      const p = this.b > 0 ? places[i] : 0;
+      const p = labels[i] === '–' ? 0 : places[i];
       const cls = [
         'row',
         this.runners[i].lane === this.marks.you ? 'you' : '',
-        p === 1 ? 'lead' : '',
+        this.runners[i].lane === this.leaderLane ? 'lead' : '',
         p >= 1 && p <= 3 ? `p${p}` : '',
         v !== null && v > 0.05 ? 'up' : '',
         v !== null && v < -0.05 ? 'down' : '',
-        v === null ? 'noprice' : v <= -50 ? 'fallen' : '',
+        v === null ? 'noprice' : '',
         now < R.risingUntil ? 'rising' : '',
       ].filter(Boolean).join(' ');
       if (R.cls !== cls) { R.cls = cls; R.row.className = cls; }
     });
-    // No leader while every priced horse shows the same change (the first seconds of a race).
-    const priced = this.rows.filter((R, i) => this.disp[i] !== null);
-    this.level = priced.length > 1 && priced.every((R) => R.text === priced[0].text);
-    this.leaderLane = this.b > 0 && order.length && !this.level ? this.runners[order[0]].lane : null;
     this.updateStrip();
     const moment = this.leadMoment(now);
     this.updateSay(now, places, changed || moment);

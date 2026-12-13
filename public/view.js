@@ -30,9 +30,11 @@ export function placesOf(values) {
 }
 
 // Place labels for the board and the duel box: '–' for everyone before the bell (b <= 0),
-// then 1st, 2nd... A runner with no price shows '–' too, when values are given.
+// then 1st, 2nd... When values (as the board shows them) are given, a runner with no price
+// shows '–', and so does everyone while all priced runners show the same value.
 export function prebellPlaces(places, b, values = null) {
-  return places.map((p, i) => (b > 0 && p && (!values || priced(values[i])) ? f.ordinal(p) : '–'));
+  const level = values ? allLevel(values) : false;
+  return places.map((p, i) => (b > 0 && p && !level && (!values || priced(values[i])) ? f.ordinal(p) : '–'));
 }
 
 // ---- the track
@@ -87,54 +89,68 @@ export function finishLineX(b, layout, runPx) {
 // ---- the board
 
 export const HOLD_MS = 300;
-export const MAX_LAG_MS = 1000;
-// A row showing this many % points more than the row above it is a clear pass, not a near tie.
-export const CLEAR_GAP = 0.5;
 // The value as the board shows it, to 0.1%.
 const shown = (v) => (priced(v) ? Number(v.toFixed(1)) : null);
+const exact = (v) => (priced(v) ? v : null);
 
-// Board order, top row first, as runner indices. prev is the last result (null at first);
-// now is a clock in ms.
-// Rows sort by the value the board shows, to 0.1%; rows showing the same value keep their
-// previous order. A new order goes up only after it has held for 300 ms, so rows do not swap
-// back and forth. In a busy stretch the wanted order can change before it has held that long;
-// once the board has been out of date for a second it takes the current order anyway. A clear
-// pass (a row CLEAR_GAP or more above the row over it) does not wait for the hold: it goes up
-// as soon as 300 ms have passed since the last change. Every way, a change comes at least
-// 300 ms after the last one, so no row moves twice in 300 ms.
-// At the finish (final) the order goes up at once and follows placesOf.
-// Returns { order, places, rising, committedAt, pending, pendingSince, staleSince }: rising
-// lists the rows that moved up at the last change, to draw on top while they slide.
-export function boardOrder(prev, values, now, { final = false, holdMs = HOLD_MS, maxLagMs = MAX_LAG_MS } = {}) {
+// Rows by value, highest first, no price last. Equal values keep the order of base.
+const sortBy = (base, s) => [...base].sort((a, b) => (s[a] === null) - (s[b] === null) || (s[b] ?? 0) - (s[a] ?? 0));
+
+// Place of each runner on the board. Rows showing the same value share a place (1st, 2nd, 2nd,
+// 4th). A runner with no price gets the place of its row; the board shows it as '–'.
+function placesFor(order, s) {
+  const place = new Array(order.length);
+  order.forEach((i, k) => {
+    const above = order[k - 1];
+    place[i] = k > 0 && s[i] !== null && s[i] === s[above] ? place[above] : k + 1;
+  });
+  return place;
+}
+
+// The board: its order (top row first, as runner indices), the value each row shows and the
+// place labels, all from one moment, so a row never shows a higher value than the row above it.
+// prev is the last result (null at first); values are the eased % changes; now is a clock in ms.
+// Rows sort by the value the board shows, to 0.1%. Rows showing the same value keep their
+// previous order and share a place. A new order goes up at most once every HOLD_MS, so rows do
+// not swap back and forth; until it can go up, every row keeps the value it was sorted by.
+// So the board is never out of order, and it runs at most HOLD_MS behind the race.
+// At the finish (final) a new order goes up at once, sorted by the full official figures; only
+// exactly equal figures share a place, and they keep race order.
+// Returns { order, values, places, rising, committedAt, pending }: values are the shown values
+// per runner (null = no price); rising lists the rows that moved up at the last change, to draw
+// on top while they slide; pending is true while a new order waits.
+export function boardOrder(prev, values, now, { final = false, holdMs = HOLD_MS } = {}) {
+  const s = values.map(final ? exact : shown);
   const fresh = !prev || prev.order.length !== values.length;
-  let want;
-  if (final) want = rankOf(values);
-  else {
-    const s = values.map(shown);
-    const base = fresh ? values.map((_, i) => i) : prev.order;
-    want = [...base].sort((a, b) => (s[a] === null) - (s[b] === null) || (s[b] ?? 0) - (s[a] ?? 0));
-  }
-  if (fresh) return commit(null, want, now);
-  if (sameList(want, prev.order)) return prev.pending ? { ...prev, pending: null, pendingSince: null, staleSince: null } : prev;
-  if (final) return commit(prev, want, now);
-  const staleSince = prev.staleSince ?? now;
-  if (now - staleSince >= Math.max(maxLagMs, holdMs)) return commit(prev, want, now);
-  if (now - prev.committedAt >= holdMs && clearPass(prev.order, values)) return commit(prev, want, now);
-  if (prev.pending && sameList(want, prev.pending)) {
-    return now - prev.pendingSince >= holdMs ? commit(prev, want, now) : prev;
-  }
-  return { ...prev, pending: want, pendingSince: now, staleSince };
+  const want = final ? rankOf(values) : sortBy(fresh ? values.map((_, i) => i) : prev.order, s);
+  if (fresh) return commit(null, want, s, now);
+  if (sameList(want, prev.order)) return { ...prev, values: s, places: placesFor(want, s), pending: false };
+  if (final || now - prev.committedAt >= holdMs) return commit(prev, want, s, now);
+  return prev.pending ? prev : { ...prev, pending: true };
 }
 
-function clearPass(order, values) {
-  const s = values.map(shown);
-  return order.some((i, k) => k > 0 && s[i] !== null && (s[order[k - 1]] === null || s[i] - s[order[k - 1]] >= CLEAR_GAP - 1e-9));
+function commit(prev, order, s, now) {
+  const slot = (o) => { const k = []; o.forEach((i, n) => { k[i] = n; }); return k; };
+  const was = prev ? slot(prev.order) : null;
+  const is = slot(order);
+  const rising = was ? order.filter((i) => is[i] < was[i]) : [];
+  return { order, values: s, places: placesFor(order, s), rising, committedAt: now, pending: false };
 }
 
-function commit(prev, order, now) {
-  const places = placesFrom(order);
-  const rising = prev ? order.filter((i) => places[i] < prev.places[i]) : [];
-  return { order, places, rising, committedAt: now, pending: null, pendingSince: null, staleSince: null };
+// True when every priced row shows the same value (the first seconds of a race).
+export function allLevel(values) {
+  const live = values.filter(priced);
+  return live.length > 1 && live.every((v) => v === live[0]);
+}
+
+// The runner index in front on the board, or -1: none while the top two rows show the same
+// value, or no row has a price.
+export function boardLeader(st) {
+  if (!st) return -1;
+  const [a, b] = st.order;
+  if (a === undefined || st.values[a] === null) return -1;
+  if (b !== undefined && st.values[b] !== null && st.values[b] === st.values[a]) return -1;
+  return a;
 }
 
 // ---- number pins over the horses
@@ -143,35 +159,47 @@ const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h &&
 
 // pins: one box per horse, { lane, x, y, w, h } in px (x, y = top left), sitting just above its
 // own horse's head. cloths: each horse's saddle cloth, same shape.
-// YOU, MONKEY and the leader's pin always show. When one would cover a pin already placed or
-// another horse's cloth, it moves straight up until it is clear; its stem gets longer and it
-// stays over its own horse. Any other pin that would cover a placed pin or another horse's cloth
-// is hidden, since it would read as that horse's. Kept pins go first (you, monkey, leader), then
-// the rest from the front of the pack. The leader's box includes the crown (crownH px above
-// its pin), so the crown sits on its own horse and nothing covers it.
+// YOU, MONKEY, the leader's pin and the lanes in keep always show. When one would cover a pin
+// already placed or another horse's cloth, it moves straight up until it is clear; its stem gets
+// longer and it stays over its own horse. If that would lift it more than maxLift px, it only
+// clears the pins and may cover a cloth, so it stays by its own horse. Any other pin that would
+// cover a placed pin or another horse's cloth is hidden, since it would read as that horse's;
+// so is any lane in hide. Kept pins go first (you, monkey, leader, keep), then the rest from the
+// front of the pack. The leader's box includes the crown (crownH px above its pin), so the crown
+// sits on its own horse and nothing covers it.
 // Returns { pins: [{ lane, x, y, w, h, show, lift }] in input order, crown: { lane, x, y } | null }:
 // crown x is the centre of the leader's pin and y its top.
-export function declutterPins(pins, cloths, { you = null, monkey = null, leader = null, crownH = 0, gap = 2 } = {}) {
-  const rank = (p) => (p.lane === you ? 0 : p.lane === monkey ? 1 : p.lane === leader ? 2 : 3);
+export function declutterPins(pins, cloths, {
+  you = null, monkey = null, leader = null, keep = [], hide = [], crownH = 0, gap = 2, maxLift = Infinity,
+} = {}) {
+  const held = new Set(keep);
+  const gone = new Set(hide);
+  const rank = (p) => (p.lane === you ? 0 : p.lane === monkey ? 1 : p.lane === leader ? 2 : held.has(p.lane) ? 3 : 4);
   const queue = pins.map((p, k) => ({ p, k })).sort((a, b) => rank(a.p) - rank(b.p) || b.p.x - a.p.x || a.p.lane - b.p.lane);
   const out = new Array(pins.length);
   const placed = [];
   for (const { p, k } of queue) {
-    const kept = rank(p) < 3;
+    const kept = rank(p) < 4;
     const top = p.lane === leader ? crownH : 0;
     const others = cloths.filter((c) => c.lane !== p.lane);
     const boxAt = (y) => ({ x: p.x, y: y - top, w: p.w, h: p.h + top });
-    let y = p.y;
-    let hit = [...placed, ...others].filter((q) => meets(boxAt(y), q));
-    if (hit.length && !kept) {
+    // Each step puts the pin's bottom above every box it met and y only goes up, so this ends.
+    const clear = (boxes) => {
+      let y = p.y;
+      let hit = boxes.filter((q) => meets(boxAt(y), q));
+      while (hit.length) {
+        y = Math.min(...hit.map((q) => q.y)) - p.h - gap;
+        hit = boxes.filter((q) => meets(boxAt(y), q));
+      }
+      return y;
+    };
+    const hit = [...placed, ...others].some((q) => meets(boxAt(p.y), q));
+    if (!kept && (hit || gone.has(p.lane))) {
       out[k] = { ...p, show: false, lift: 0 };
       continue;
     }
-    // Each step puts the pin's bottom above every box it met and y only goes up, so this ends.
-    while (hit.length) {
-      y = Math.min(...hit.map((q) => q.y)) - p.h - gap;
-      hit = [...placed, ...others].filter((q) => meets(boxAt(y), q));
-    }
+    let y = clear([...placed, ...others]);
+    if (p.y - y > maxLift) y = clear(placed);
     placed.push(boxAt(y));
     out[k] = { ...p, y, show: true, lift: p.y - y };
   }

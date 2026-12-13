@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, declutterPins, pinsFitBeside, duelLine,
-  winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, MAX_LAG_MS, CLEAR_GAP, FINISH_HOLD_MS, FINISH_EASE_MS,
+  placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, boardLeader, allLevel, declutterPins,
+  pinsFitBeside, duelLine, winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
 // The four races recorded on 6 Dec 2026 (docs/races).
@@ -251,38 +251,61 @@ test('the finish band reaches the leader\'s nose exactly when progress hits 1', 
 
 // Shown value, to 0.1%, as the board prints it.
 const shown = (v) => (v === null ? null : Number(v.toFixed(1)));
+const sameValues = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-test('boardOrder: no row moves twice within 300 ms, and the board is never a second behind', () => {
+const slotOf = (order) => { const k = []; order.forEach((i, n) => { k[i] = n; }); return k; };
+// Down the board, no row shows more than the row above it; rows with no price are at the bottom.
+function assertInOrder(st, msg) {
+  st.order.forEach((i, k) => {
+    if (!k) return;
+    const above = st.values[st.order[k - 1]];
+    const v = st.values[i];
+    if (above === null) assert.equal(v, null, `${msg}: a priced row under a row with no price`);
+    else if (v !== null) assert.ok(v <= above, `${msg}: ${v} under ${above}`);
+  });
+}
+
+test('boardOrder: the board is never out of order, no row moves twice within 300 ms, and it is at most 300 ms behind', () => {
   for (const r of RACES) {
     for (const speed of [4, 1]) {
       let st = null;
-      let staleFrom = null;
       let moves = 0;
       const moved = r.runners.map(() => -Infinity);
       play(r, speed, (now, b, disp) => {
         const prev = st;
         st = boardOrder(st, disp, now);
+        const msg = `${r.id} ${speed}x at ${Math.round(now)} ms`;
+        assertInOrder(st, msg);
+        // The places go with the values: a row with a higher value has a better place.
+        st.order.forEach((i, k) => {
+          if (k && st.values[i] !== null) {
+            const above = st.order[k - 1];
+            assert.ok(st.places[i] >= st.places[above], msg);
+            assert.equal(st.places[i] === st.places[above], st.values[i] === st.values[above], msg);
+          }
+        });
+        // The values are the ones shown now, unless a new order is waiting for its turn.
+        const s = disp.map(shown);
+        if (!sameValues(st.values, s)) assert.ok(now - st.committedAt < HOLD_MS, `${msg}: board ${now - st.committedAt} ms behind`);
         if (prev && st.order !== prev.order) {
           moves++;
+          const was = slotOf(prev.order);
+          const is = slotOf(st.order);
           r.runners.forEach((_, i) => {
-            if (st.places[i] === prev.places[i]) return;
-            assert.ok(now - moved[i] >= HOLD_MS, `${r.id} ${speed}x: runner ${i} moved again after ${now - moved[i]} ms`);
+            if (was[i] === is[i]) return;
+            assert.ok(now - moved[i] >= HOLD_MS, `${msg}: runner ${i} moved again after ${now - moved[i]} ms`);
             moved[i] = now;
           });
           // The rows that went up are the ones to draw on top.
-          assert.deepEqual(st.rising, st.order.filter((i) => st.places[i] < prev.places[i]));
+          assert.deepEqual(st.rising, st.order.filter((i) => is[i] < was[i]));
         }
-        // Out of date: some row sits under a row showing a lower value.
-        const s = disp.map(shown);
-        const stale = st.order.some((i, k) => k > 0 && s[i] > s[st.order[k - 1]]);
-        staleFrom = stale ? staleFrom ?? now : null;
-        if (stale) assert.ok(now - staleFrom <= MAX_LAG_MS + 17, `${r.id} ${speed}x: board ${now - staleFrom} ms behind`);
-        // In date: down the board, each horse is ahead on the track, up to the 0.1% the board shows.
-        if (!stale && b > 0) {
+        // Down the board, each horse is ahead on the track, up to the 0.1% the board shows,
+        // whenever the board shows the values of now.
+        if (b > 0 && sameValues(st.values, s)) {
           const L = LAYOUTS[0];
           const x = noseTargets(disp, b, L);
           const slack = (0.1 / MIN_SPREAD) * L.packSpan;
-          st.order.forEach((i, k) => { if (k) assert.ok(x[st.order[k - 1]] >= x[i] - slack, `${r.id}: board and track disagree`); });
+          st.order.forEach((i, k) => { if (k) assert.ok(x[st.order[k - 1]] >= x[i] - slack, `${msg}: board and track disagree`); });
         }
       });
       assert.ok(moves > 5, `${r.id} ${speed}x: only ${moves} board changes`);
@@ -290,24 +313,34 @@ test('boardOrder: no row moves twice within 300 ms, and the board is never a sec
   }
 });
 
-test('boardOrder: equal shown values keep the old order', () => {
+test('boardOrder: equal shown values keep the old order and share a place', () => {
   // Runner 1 is above runner 0; both show +5.0%.
   let st = boardOrder(null, [4, 6, 1], 0);
   assert.deepEqual(st.order, [1, 0, 2]);
   for (let now = 0; now <= 2000; now += 50) st = boardOrder(st, [5.04, 4.96, 1], now);
   assert.deepEqual(st.order, [1, 0, 2]);
-  // Once runner 0 shows more, the board follows after the hold.
+  assert.deepEqual(st.values, [5, 5, 1]);
+  assert.deepEqual(st.places, [1, 1, 3]);
+  assert.deepEqual(prebellPlaces(st.places, 0.5, st.values), ['1st', '1st', '3rd']);
+  // Once runner 0 shows more, the board follows at once: the last change was long ago.
   st = boardOrder(st, [5.1, 4.96, 1], 2100);
-  assert.deepEqual(st.order, [1, 0, 2]);
-  st = boardOrder(st, [5.1, 4.96, 1], 2100 + HOLD_MS);
   assert.deepEqual(st.order, [0, 1, 2]);
+  assert.deepEqual(st.places, [1, 2, 3]);
   assert.deepEqual(st.rising, [0]);
+  // Right after a change, the next one waits, and the rows keep the values they were sorted by.
+  st = boardOrder(st, [5.1, 5.3, 1], 2200);
+  assert.deepEqual(st.order, [0, 1, 2]);
+  assert.deepEqual(st.values, [5.1, 5, 1]);
+  assert.equal(st.pending, true);
+  st = boardOrder(st, [5.1, 5.3, 1], 2100 + HOLD_MS);
+  assert.deepEqual(st.order, [1, 0, 2]);
+  assert.deepEqual(st.values, [5.1, 5.3, 1]);
   // No price sorts last and keeps the old order among no-price rows.
   st = boardOrder(null, [null, 3, null, 1], 0);
   assert.deepEqual(st.order, [1, 3, 0, 2]);
 });
 
-test('boardOrder: a swap that undoes itself within 300 ms never shows', () => {
+test('boardOrder: a swap that undoes itself within 300 ms of a change never shows', () => {
   let st = boardOrder(null, [2, 1], 0);
   for (let now = 0; now < 250; now += 16) st = boardOrder(st, [1, 2], now);
   for (let now = 250; now < 1000; now += 16) st = boardOrder(st, [2, 1], now);
@@ -315,30 +348,23 @@ test('boardOrder: a swap that undoes itself within 300 ms never shows', () => {
   assert.equal(st.committedAt, 0);
 });
 
-test('boardOrder: a clear pass goes up 300 ms after the last change, whatever flickers lower down', () => {
-  // Runner 0 passes runner 1 by 2 points while the bottom pair swaps every 100 ms.
-  let st = boardOrder(null, [5, 6, 1, 1.05], 0);
-  assert.deepEqual(st.order, [1, 0, 3, 2]);
-  for (let now = 100; now <= 300; now += 100) {
-    const flick = (now / 100) % 2 ? [1.2, 1.1] : [1.1, 1.2];
-    st = boardOrder(st, [8, 6, ...flick], now);
-    assert.equal(st.order[0], now < 300 ? 1 : 0, `at ${now} ms`);
-  }
-  // On the recorded races a row never shows CLEAR_GAP above the row over it for longer than
-  // the 300 ms a change has to wait.
-  for (const r of RACES) {
-    for (const speed of [4, 1]) {
-      let st2 = null;
-      let since = null;
-      play(r, speed, (now, b, disp) => {
-        st2 = boardOrder(st2, disp, now);
-        const s = disp.map(shown);
-        const clear = st2.order.some((i, k) => k > 0 && s[i] !== null && (s[st2.order[k - 1]] === null || s[i] - s[st2.order[k - 1]] >= CLEAR_GAP - 1e-9));
-        since = clear ? since ?? now : null;
-        if (clear) assert.ok(now - since <= HOLD_MS + 17, `${r.id} ${speed}x: a clear pass waited ${now - since} ms`);
-      });
-    }
-  }
+test('places: all level shows – everywhere, and the duel box agrees with the board', () => {
+  // At the bell every horse is on 0.0%: no places, no leader, level with the Monkey.
+  let st = boardOrder(null, Array(8).fill(0), 0);
+  assert.ok(allLevel(st.values));
+  assert.deepEqual(prebellPlaces(st.places, 0.01, st.values), Array(8).fill('–'));
+  assert.equal(boardLeader(st), -1);
+  const lanes = [1, 2, 3, 4, 5, 6, 7, 8];
+  assert.equal(duelLine({ pick: 8, monkey: 2, lanes, places: st.places, values: st.values, b: 0.01 }).text, 'Level with the Monkey.');
+  // Two on the same value share a place, and the duel line says level.
+  st = boardOrder(null, [3, 1.04, 0.96, -2], 0);
+  assert.deepEqual(prebellPlaces(st.places, 0.5, st.values), ['1st', '2nd', '2nd', '4th']);
+  assert.equal(duelLine({ pick: 2, monkey: 3, lanes: [1, 2, 3, 4], places: st.places, values: st.values, b: 0.5 }).text, 'Level with the Monkey.');
+  assert.equal(boardLeader(st), 0);
+  // A tie at the top: no leader.
+  st = boardOrder(null, [3.01, 2.99, 1], 0);
+  assert.equal(boardLeader(st), -1);
+  assert.deepEqual(prebellPlaces(st.places, 0.5, st.values), ['1st', '1st', '3rd']);
 });
 
 test('boardOrder: at the finish the order equals placesOf at once', () => {
@@ -352,10 +378,14 @@ test('boardOrder: at the finish the order equals placesOf at once', () => {
     const places = placesOf(official);
     assert.deepEqual(fin.places, places, r.id);
     r.runners.forEach((x, i) => assert.equal(fin.places[i], r.result.places[x.lane], `${r.id} lane ${x.lane}`));
+    assert.deepEqual(fin.values, official, r.id);
   }
   // Values within 0.1% still split by the full official figure.
   const st = boardOrder(boardOrder(null, [2.8, 2.84], 0), [2.8, 2.84], 10, { final: true });
   assert.deepEqual(st.order, [1, 0]);
+  assert.deepEqual(st.places, [2, 1]);
+  // A dead heat shares 1st.
+  assert.deepEqual(boardOrder(null, [5, 7, 7], 0, { final: true }).places, [3, 1, 1]);
 });
 
 test('boardOrder: a field of five, and a new field resets the board', () => {
@@ -502,6 +532,26 @@ test('declutterPins: a pin over another horse\'s cloth is hidden, but YOU is lif
 });
 
 // ---- the duel box
+
+test('declutterPins: keep and hide hold a pin, and maxLift keeps a kept pin by its own horse', () => {
+  const pins = [{ lane: 1, x: 100, y: 100, w: 22, h: 22 }, { lane: 2, x: 200, y: 100, w: 22, h: 22 }];
+  const cloths = [{ lane: 3, x: 95, y: 110, w: 30, h: 20 }];
+  // Lane 1 would be hidden (it covers lane 3's cloth); kept, it lifts clear instead.
+  assert.equal(declutterPins(pins, cloths, {}).pins[0].show, false);
+  const kept = declutterPins(pins, cloths, { keep: [1] }).pins[0];
+  assert.equal(kept.show, true);
+  assert.equal(kept.y, 110 - 22 - 2);
+  // Lane 2 is clear but held hidden.
+  assert.equal(declutterPins(pins, cloths, { hide: [2] }).pins[1].show, false);
+  // YOU is never hidden by hide.
+  assert.equal(declutterPins(pins, cloths, { you: 2, hide: [2] }).pins[1].show, true);
+  // A lift past maxLift: the pin stays at its own spot over the cloth, still clear of other pins.
+  const low = declutterPins(pins, cloths, { you: 1, maxLift: 5 }).pins[0];
+  assert.equal(low.show, true);
+  assert.equal(low.y, 100);
+  const two = declutterPins([{ lane: 1, x: 100, y: 100, w: 22, h: 22 }, { lane: 2, x: 105, y: 100, w: 22, h: 22 }], cloths, { you: 1, monkey: 2, maxLift: 5 }).pins;
+  assert.ok(!meets(two[0], two[1]));
+});
 
 test('duelLine: before the bell, same horse, and no pick', () => {
   const lanes = [1, 2, 3, 4];
