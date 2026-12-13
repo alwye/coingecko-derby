@@ -4,11 +4,13 @@ Up to eight tokens from new Solana pools race for three minutes on their real pr
 
 Powered by [Coingecko API](https://www.coingecko.com/en/api/).
 
-Watch the 28 recorded races with no key: `npm run replay` (see [Run it](#run-it)).
+Play it at https://derby.darkarbs.com. Anyone can press **Call the next race** to start a live race there: up to 30 a day on that site, and 4 an hour from each address. When no race is on, the page replays the latest race at 4x, and the Recent races list links to the others.
+
+To watch the 28 recorded races on your own machine with no key, run `npm run replay` (see [Run it](#run-it)).
 
 ![A recorded race, replayed: COPYCAT #4 leads at +47.2% with 33 seconds to go](docs/race.png)
 
-Race `20261206-042844-b376`, recorded on 6 Dec 2026 and replayed at 4x from its saved prices. Positions are price changes since the bell.
+Race `20261206-042844-b376`, recorded on 6 Dec 2026 and replayed at 4x from its saved prices ([watch the replay](https://derby.darkarbs.com/race/20261206-042844-b376)). Positions are price changes since the bell.
 
 New tokens can move tens of percent in a few minutes. Derby lets you watch that with nothing at stake.
 
