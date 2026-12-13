@@ -1,0 +1,390 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<style>body{margin:0;background:#000}</style>
+</head>
+<body>
+<script type="module">
+// Offline sprite renderer for Derby. Renders the Quaternius Horse (CC0) ridden by the
+// Quaternius Man (CC0) posed as a jockey, one sheet per lane, plus one shared shadow sheet.
+// Run it with run.mjs; the settings live in jobs-sprites.json.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
+
+// Lane colours. Keep in step with CLOTH and CLOTH_TEXT in public/track.js.
+const CLOTH = ['#d62828', '#f4f4f0', '#1d4ed8', '#facc15', '#15803d', '#111111', '#f97316', '#ec4899'];
+const CLOTH_TEXT = ['#ffffff', '#111111', '#ffffff', '#111111', '#ffffff', '#facc15', '#111111', '#111111'];
+// Cap colours: a second silks colour per lane so caps read against the shirt.
+const CAP = ['#d62828', '#2b2f3a', '#1d4ed8', '#facc15', '#15803d', '#facc15', '#f97316', '#ec4899'];
+// Coat colours by the horse model's material names. A job can override one lane with opts.coats.
+const COATS = [
+  { Main: '#5a2e14', Main_Dark: '#3a1c0c', Main_Light: '#7a4520', Hair: '#120c08', Muzzle: '#2a1a10' }, // bay
+  { Main: '#86401c', Main_Dark: '#5c2a10', Main_Light: '#a3582c', Hair: '#5e2a10', Muzzle: '#3e1e0e' }, // chestnut
+  { Main: '#9a9c9c', Main_Dark: '#6a6d6d', Main_Light: '#cfd1cf', Hair: '#e4e4de', Muzzle: '#4a4a48' }, // grey
+  { Main: '#211e1c', Main_Dark: '#121110', Main_Light: '#35302d', Hair: '#070707', Muzzle: '#151312' }, // black
+  { Main: '#b9893f', Main_Dark: '#8a6229', Main_Light: '#d6ad62', Hair: '#f1e6cc', Muzzle: '#5a4022' }, // palomino
+  { Main: '#a87a4c', Main_Dark: '#7c5634', Main_Light: '#c79a68', Hair: '#1a120c', Muzzle: '#3a281a' }, // dun, light so the black silks show
+  { Main: '#7a4220', Main_Dark: '#552c14', Main_Light: '#9a5a30', Hair: '#1a100a', Muzzle: '#2e1a0e' }, // bay 2
+  { Main: '#4a4442', Main_Dark: '#2e2a28', Main_Light: '#6a6260', Hair: '#121010', Muzzle: '#201c1a' }, // brown-black
+];
+
+const loader = new GLTFLoader();
+let SRC = null;
+async function loadAll() {
+  if (SRC) return SRC;
+  const font = new FontFace('Barlow Condensed', 'url(/public/assets/fonts/BarlowCondensed-Black.ttf)', { weight: '900' });
+  document.fonts.add(await font.load());
+  const [horse, man] = await Promise.all([
+    loader.loadAsync('./models/Horse.glb'),
+    loader.loadAsync('./models/man.glb'),
+  ]);
+  SRC = { horse, man };
+  return SRC;
+}
+
+// Soft rim light: a fresnel term added after lighting, stronger on upward faces.
+// It lifts the silhouette and the jockey off a dark coat without changing the colours.
+function withRim(mat, rim) {
+  if (!rim) return mat;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = { value: new THREE.Color(rim.color || '#ffffff') };
+    sh.uniforms.rimStrength = { value: rim.strength ?? 0.4 };
+    sh.uniforms.rimPower = { value: rim.power ?? 2.5 };
+    sh.fragmentShader = 'uniform vec3 rimColor;\nuniform float rimStrength;\nuniform float rimPower;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', [
+      '{',
+      '  float rimF = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), rimPower);',
+      '  float rimUp = saturate(geometryNormal.y * 0.6 + 0.4);',
+      '  outgoingLight += rimColor * rimStrength * rimF * rimUp;',
+      '}',
+      '#include <opaque_fragment>',
+    ].join('\n'));
+  };
+  mat.customProgramCacheKey = () => 'rim';
+  return mat;
+}
+
+const std = (m, o, extra = {}) => withRim(new THREE.MeshStandardMaterial({ color: m.color.clone(), roughness: 0.78, metalness: 0, flatShading: true, ...extra }), o.rim);
+
+// Saddle cloth face: lane colour with the lane number, as large as the cloth allows.
+function numberTexture(k, o) {
+  const W = 192, H = 144;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = CLOTH[k]; g.fillRect(0, 0, W, H);
+  const n = o.numeral || {};
+  g.fillStyle = CLOTH_TEXT[k];
+  g.font = `900 ${n.size ?? 150}px "Barlow Condensed"`;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  // Centre the glyph's ink box, not its em box.
+  const m = g.measureText(String(k + 1));
+  const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  g.fillText(String(k + 1), W * (n.x ?? 0.5), H / 2 + inkH / 2 - m.actualBoundingBoxDescent + (n.dy ?? 0));
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// Builds horse + jockey for lane k. Returns { group, mixer, clip, follow() }.
+function buildRunner(k, o) {
+  const { horse: hs, man: ms } = SRC;
+  const group = new THREE.Group();
+  const h = skClone(hs.scene);
+  h.traverse((n) => { if (n.isMesh) n.frustumCulled = false; });
+  h.updateMatrixWorld(true);
+  const s0 = new THREE.Box3().setFromObject(h, true).getSize(new THREE.Vector3());
+  const len = Math.max(s0.x, s0.z);
+  h.scale.multiplyScalar(2.5 / len);
+  h.rotation.y = s0.z > s0.x ? Math.PI / 2 : 0;
+  const coat = { ...COATS[k % 8], ...((o.coats || {})[k + 1] || {}) };
+  h.traverse((n) => {
+    if (!n.isMesh) return;
+    n.castShadow = true;
+    const mats = (Array.isArray(n.material) ? n.material : [n.material]).map((m) => {
+      const nm = std(m, o);
+      if (coat[m.name]) nm.color = new THREE.Color(coat[m.name]);
+      if (m.name === 'Eye_White') nm.color = new THREE.Color('#d8d4cc');
+      return nm;
+    });
+    n.material = mats.length === 1 ? mats[0] : mats;
+  });
+  group.add(h);
+  const bones = {}; h.traverse((n) => { if (n.isBone) bones[n.name] = n; });
+
+  const clipName = o.clip || 'Gallop';
+  const clip = hs.animations.find((a) => a.name === clipName) || hs.animations.find((a) => a.name.endsWith(clipName));
+  const mixer = new THREE.AnimationMixer(h);
+  mixer.clipAction(clip).play();
+
+  const man = skClone(ms.scene);
+  const silk = CLOTH[k % 8];
+  const cols = { Shirt: silk, Pants: '#f3efe4', Hair: CAP[k % 8], Socks: '#1b1715' };
+  man.traverse((n) => {
+    if (!n.isMesh) return;
+    n.frustumCulled = false; n.castShadow = true;
+    const mats = (Array.isArray(n.material) ? n.material : [n.material]).map((m) => {
+      const nm = std(m, o, { roughness: m.name === 'Shirt' ? 0.45 : 0.8 });
+      if (cols[m.name]) nm.color = new THREE.Color(cols[m.name]);
+      return nm;
+    });
+    n.material = mats.length === 1 ? mats[0] : mats;
+  });
+  const mm = new THREE.AnimationMixer(man);
+  const sit = ms.animations.find((a) => /Sitting/.test(a.name));
+  mm.clipAction(sit).play(); mm.setTime(o.sitT ?? 4);
+  const mb = {}; man.traverse((n) => { if (n.isBone) mb[n.name] = n; });
+  const san = (x) => x.replace(/[\[\]\.:\/]/g, '');
+  for (const [b, r] of Object.entries(o.pose || {})) {
+    const bn = mb[san(b)];
+    if (!bn) { console.log('no bone', b); continue; }
+    bn.rotation.x += r[0]; bn.rotation.y += r[1]; bn.rotation.z += r[2];
+  }
+  man.updateMatrixWorld(true);
+  const msz = new THREE.Box3().setFromObject(man, true).getSize(new THREE.Vector3());
+  man.scale.multiplyScalar((o.riderH || 1.05) / msz.y);
+  man.rotation.y = o.riderYaw ?? 0;
+  const holder = new THREE.Group(); holder.add(man); group.add(holder);
+
+  // Saddle cloth with the lane number on both flanks, and the saddle on top.
+  const tex = numberTexture(k % 8, o);
+  const white = withRim(new THREE.MeshStandardMaterial({ color: '#f1ede4', roughness: 0.9 }), o.rim);
+  const clothM = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+  const cs = o.cloth || { size: [0.62, 0.44, 0.62], off: [-0.12, 0.05, 0] };
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(...cs.size), [white, white, white, white, clothM, clothM]);
+  cloth.castShadow = true;
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(cs.size[0] * 0.62, 0.08, cs.size[2] * 1.04), withRim(new THREE.MeshStandardMaterial({ color: '#2b1d14', roughness: 0.6 }), o.rim));
+  saddle.position.y = cs.size[1] / 2 + 0.02;
+  const clothG = new THREE.Group(); clothG.add(cloth, saddle); group.add(clothG);
+
+  // Reins: a thin dark tube from each hand to the mouth, rebuilt each frame.
+  const reinMat = new THREE.MeshStandardMaterial({ color: '#2a1a12', roughness: 0.7 });
+  const reins = [new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5), reinMat), new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5), reinMat)];
+  if (o.reins !== false) reins.forEach((r) => group.add(r));
+
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const follow = () => {
+    h.updateMatrixWorld(true);
+    bones[o.riderBone || 'Torso'].getWorldPosition(a);
+    bones[o.pitchBone || 'Back'].getWorldPosition(b);
+    const pitch = Math.atan2(a.y - b.y, a.x - b.x);
+    holder.position.copy(a).add(new THREE.Vector3(...(o.riderOff || [0.1, -0.28, 0])));
+    holder.rotation.z = pitch * (o.riderPitch ?? 0.5);
+    clothG.position.copy(a).add(new THREE.Vector3(...cs.off));
+    clothG.rotation.z = pitch;
+    holder.updateMatrixWorld(true);
+    if (o.reins !== false) {
+      bones.Head.getWorldPosition(c);
+      c.add(new THREE.Vector3(...(o.mouthOff || [0.18, -0.12, 0])));
+      ['PalmL', 'PalmR'].forEach((pn, i) => {
+        mb[pn].getWorldPosition(b);
+        const d = new THREE.Vector3().subVectors(c, b);
+        const r = reins[i];
+        r.position.copy(b).addScaledVector(d, 0.5);
+        r.scale.set(1, d.length(), 1);
+        r.quaternion.setFromUnitVectors(up, d.clone().normalize());
+      });
+    }
+  };
+  return { group, mixer, clip, follow, bones };
+}
+
+// edge: how anti-aliased edges are stored.
+//   'premul' (default): the drawing buffer is premultiplied, so an edge pixel keeps the true
+//     surface colour at partial alpha and no background colour leaks in.
+//   'turf': straight alpha with the clear colour set to opts.turf at zero alpha, so edges blend
+//     toward the turf the sprite is drawn on.
+//   'black': straight alpha over black, as the first mockup did (edges darken).
+function makeRenderer(w, h, o = {}) {
+  const edge = o.edge || 'premul';
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true, premultipliedAlpha: edge === 'premul' });
+  r.setPixelRatio(1); r.setSize(w, h);
+  r.setClearColor(edge === 'turf' ? new THREE.Color(o.turf || '#528f3c') : 0x000000, 0);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.12;
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+  document.body.append(r.domElement);
+  return r;
+}
+
+function lights(scene, o = {}) {
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x55703a, o.hemi ?? 1.35));
+  const sun = new THREE.DirectionalLight(0xfff2dc, o.sun ?? 2.7);
+  sun.position.set(...(o.sunPos || [-6, 14, 9]));
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
+  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 60 });
+  scene.add(sun);
+  const back = new THREE.DirectionalLight(0xcfe6ff, o.backLight ?? 1.1);
+  back.position.set(4, 5, -8); scene.add(back);
+  return sun;
+}
+
+// Orthographic side camera with elevation (deg) and yaw (deg, + shows the chest).
+function sideCam(o) {
+  const vw = o.viewW, vh = o.viewW * (o.h / o.w);
+  const cam = new THREE.OrthographicCamera(-vw / 2, vw / 2, vh / 2, -vh / 2, 0.1, 100);
+  const e = THREE.MathUtils.degToRad(o.elev ?? 20), y = THREE.MathUtils.degToRad(o.yaw ?? 0);
+  const t = new THREE.Vector3(...(o.target || [0.15, 1.05, 0]));
+  cam.position.set(t.x + Math.sin(y) * Math.cos(e) * 20, t.y + Math.sin(e) * 20, t.z + Math.cos(y) * Math.cos(e) * 20);
+  cam.lookAt(t);
+  return cam;
+}
+
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// Dark outline under a frame: alpha dilated by r px, filled with col.
+function outlined(src, r, col, alpha) {
+  const w = src.width, h = src.height;
+  const out = canvas(w, h);
+  const g = out.getContext('2d');
+  if (r > 0) {
+    const m = canvas(w, h);
+    const mg = m.getContext('2d');
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy > r * r + 0.5) continue;
+      mg.drawImage(src, dx, dy);
+    }
+    mg.globalCompositeOperation = 'source-in'; mg.fillStyle = col; mg.fillRect(0, 0, w, h);
+    g.globalAlpha = alpha; g.drawImage(m, 0, 0); g.globalAlpha = 1;
+  }
+  g.drawImage(src, 0, 0);
+  return out;
+}
+
+// Renders the runner and its shadow as separate images for one pose.
+function renderFrame(renderer, scene, cam, ground, R, W, H) {
+  ground.visible = false;
+  renderer.render(scene, cam);
+  const body = canvas(W, H);
+  body.getContext('2d').drawImage(renderer.domElement, 0, 0);
+  // Shadow only: the runner stops writing colour but still casts.
+  ground.visible = true;
+  R.group.traverse((n) => { if (n.isMesh) { n.userData.m = n.material; n.material = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); } });
+  renderer.render(scene, cam);
+  const shadow = canvas(W, H);
+  shadow.getContext('2d').drawImage(renderer.domElement, 0, 0);
+  R.group.traverse((n) => { if (n.isMesh) n.material = n.userData.m; });
+  return { body, shadow };
+}
+
+// Turf key (opts.turfKey): blends edge pixels with the turf colour and makes them opaque, so
+// alpha holds only 0 or 255 and the sheets get about 16% smaller. Off in jobs-sprites.json:
+// where horses overlap in a bunched field, the blended edge shows as a green ring.
+// Pixels under key.cut alpha are dropped.
+function turfKey(c, key) {
+  if (!key) return c;
+  const g = c.getContext('2d');
+  const im = g.getImageData(0, 0, c.width, c.height);
+  const d = im.data;
+  const hex = parseInt((key.color || '#528f3c').slice(1), 16);
+  const tr = hex >> 16, tg = (hex >> 8) & 255, tb = hex & 255;
+  const cut = Math.round((key.cut ?? 0.5) * 255);
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3];
+    if (a === 0 || a === 255) continue;
+    if (a < cut) { d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; continue; }
+    const f = a / 255;
+    d[i] = Math.round(d[i] * f + tr * (1 - f));
+    d[i + 1] = Math.round(d[i + 1] * f + tg * (1 - f));
+    d[i + 2] = Math.round(d[i + 2] * f + tb * (1 - f));
+    d[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+
+function bboxOf(c, min = 140) {
+  const W = c.width, H = c.height;
+  const px = c.getContext('2d').getImageData(0, 0, W, H).data;
+  let x0 = W, x1 = -1, y0 = H, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > min) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+}
+
+// One sheet per lane: opts.frames frames side by side, each opts.w x opts.h.
+// opts.base.bakeShadow: true puts the cast shadow into each lane's sheet (portraits);
+// false leaves it out, and opts.shadowSheet names one shared shadow-only sheet (gallop).
+window.sheets = async (opts) => {
+  await loadAll();
+  const W = opts.w, H = opts.h, N = opts.frames || 12;
+  const renderer = makeRenderer(W, H, opts.base);
+  const files = {};
+  const info = { bbox: {}, clip: {} };
+  const type = opts.type || 'image/webp';
+  const ext = type === 'image/png' ? 'png' : 'webp';
+  let shadowDone = !opts.shadowSheet;
+  for (const k of opts.lanes) {
+    const v = { ...opts.base, lane: k, coats: opts.coats };
+    const scene = new THREE.Scene();
+    lights(scene, v);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: v.shadow ?? 0.32 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const R = buildRunner(k, v);
+    scene.add(R.group);
+    const cam = sideCam({ ...v, w: W, h: H });
+    const sheet = canvas(W * N, H);
+    const sg = sheet.getContext('2d');
+    const shadowSheet = shadowDone ? null : canvas(W * N, H);
+    let box = [W, H, -1, -1];
+    for (let f = 0; f < N; f++) {
+      R.mixer.setTime(((v.phase ?? 0) + f / N) * R.clip.duration); R.follow();
+      const { body, shadow } = renderFrame(renderer, scene, cam, ground, R, W, H);
+      if (v.bakeShadow) sg.drawImage(shadow, f * W, 0);
+      if (shadowSheet) shadowSheet.getContext('2d').drawImage(shadow, f * W, 0);
+      sg.drawImage(turfKey(outlined(body, v.outline ?? 2, v.outlineCol || '#1a120c', v.outlineA ?? 0.55), v.turfKey), f * W, 0);
+      const b = bboxOf(body);
+      box = [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])];
+    }
+    files[`${opts.prefix || 'gallop'}-${k + 1}.${ext}`] = sheet.toDataURL(type, opts.q ?? 0.86);
+    if (shadowSheet) {
+      files[`${opts.shadowSheet}.${ext}`] = shadowSheet.toDataURL(type, opts.shadowQ ?? opts.q ?? 0.86);
+      shadowDone = true;
+    }
+    info.bbox[k + 1] = box;
+    info.clip[k + 1] = +R.clip.duration.toFixed(4);
+  }
+  renderer.dispose(); renderer.domElement.remove();
+  return { files, info };
+};
+
+// Contact sheet for review: every frame of each sheet on turf, at each scale.
+// opts: { name, rows: [{ src, shadow? }], frameW, frameH, frames, scales: [1, 2], turf: [a, b] }
+window.contact = async (opts) => {
+  const load = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(u)); i.src = u; });
+  const rows = await Promise.all(opts.rows.map(async (r) => ({ img: await load(r.src), shadow: r.shadow ? await load(r.shadow) : null, label: r.label || r.src.split('/').pop() })));
+  const n = opts.frames || 1, fw = opts.frameW, fh = opts.frameH;
+  const scales = opts.scales || [1];
+  const rowH = scales.reduce((a, s) => a + Math.ceil(fh * s), 0) + 18;
+  const width = Math.max(...scales.map((s) => Math.ceil(fw * s) * Math.min(n, Math.floor((opts.maxW || 4800) / (fw * s)))));
+  const cv = canvas(width, rowH * rows.length);
+  const g = cv.getContext('2d');
+  const [ta, tb] = opts.turf || ['#4c8a37', '#579741'];
+  g.fillStyle = ta; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = tb; for (let x = -cv.height; x < cv.width; x += 224) { g.beginPath(); g.moveTo(x, cv.height); g.lineTo(x + 112, cv.height); g.lineTo(x + 112 + cv.height, 0); g.lineTo(x + cv.height, 0); g.closePath(); g.fill(); }
+  g.imageSmoothingQuality = 'high';
+  rows.forEach((r, ri) => {
+    let y = ri * rowH;
+    g.fillStyle = '#000a'; g.fillRect(0, y, cv.width, 18);
+    g.fillStyle = '#fff'; g.font = '13px sans-serif'; g.fillText(`${r.label}  (scales ${scales.join(', ')})`, 6, y + 13);
+    y += 18;
+    for (const s of scales) {
+      const per = Math.min(n, Math.floor((opts.maxW || 4800) / (fw * s)));
+      for (let f = 0; f < per; f++) {
+        const x = f * Math.ceil(fw * s);
+        if (r.shadow) g.drawImage(r.shadow, f * fw, 0, fw, fh, x, y, fw * s, fh * s);
+        g.drawImage(r.img, f * fw, 0, fw, fh, x, y, fw * s, fh * s);
+      }
+      y += Math.ceil(fh * s);
+    }
+  });
+  return { files: { [opts.name]: cv.toDataURL('image/png') } };
+};
+window.ready = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+[
+  {
+    "fn": "strip",
+    "outDir": "public/assets/scenery",
+    "opts": {
+      "name": "stands.webp",
+      "W": 2400,
+      "H": 420,
+      "period": 48,
+      "elev": 18,
+      "targetY": 3.3,
+      "seed": 11,
+      "ground": {"shadowOnly": true, "depth": 12, "z": -1},
+      "crowd": {"personH": 1.0, "crowdStep": 0.42, "crowdDensity": 0.85},
+      "items": [
+        {"m": "grandStandCovered", "x": -21, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}},
+        {"m": "grandStandCovered", "x": -16.4, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}},
+        {"m": "grandStandCovered", "x": -11.8, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}},
+        {"m": "grandStandAwning", "x": -0.5, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}, "crowdOpts": {"crowdMaxY": 3.6}},
+        {"m": "grandStandAwning", "x": 3.7, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}, "crowdOpts": {"crowdMaxY": 3.6}},
+        {"m": "grandStandCovered", "x": 12.5, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}},
+        {"m": "grandStandCovered", "x": 17.1, "z": -4, "h": 5.5, "crowd": true, "tint": {"red": "#2f7a55"}},
+        {"m": "treeLarge", "x": -6.5, "z": -7, "h": 7, "tint": {"grass": "#4f9a5c", "bark": "#9a7448"}},
+        {"m": "treeSmall", "x": -4.6, "z": -6, "h": 4.6, "tint": {"grass": "#4f9a5c", "bark": "#9a7448"}},
+        {"m": "treeLarge", "x": 7.6, "z": -7.5, "h": 6.4, "tint": {"grass": "#4f9a5c", "bark": "#9a7448"}},
+        {"m": "treeSmall", "x": 22.6, "z": -6, "h": 4.8, "tint": {"grass": "#4f9a5c", "bark": "#9a7448"}},
+        {"m": "flagGreen", "x": -8.4, "z": -2.2, "h": 3.8, "tint": {"grey": "#f9f9fb"}},
+        {"m": "flagRed", "x": 8.9, "z": -2.2, "h": 3.8, "tint": {"red": "#d62828"}},
+        {"m": "lightPostLarge", "x": -24, "z": -2.6, "h": 6.2},
+        {"box": [48, 0.9, 0.9], "x": 0, "z": 0.6, "color": "#2f6b3a", "bump": 0.25, "seed": 5}
+      ],
+      "type": "image/webp",
+      "q": 0.86
+    }
+  },
+  {
+    "fn": "strip",
+    "outDir": "public/assets/scenery",
+    "opts": {
+      "name": "trees.webp",
+      "W": 1600,
+      "H": 320,
+      "period": 32,
+      "elev": 10,
+      "targetY": 4.4,
+      "seed": 21,
+      "items": [
+        {"m": "treeLarge", "x": -16.0, "z": 0, "h": 5.5, "tint": {"grass": "#3f7f55", "bark": "#8a6a44"}},
+        {"m": "treeSmall", "x": -13.414285714285713, "z": -3, "h": 6.166666666666667, "tint": {"grass": "#4b8c5a", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": -10.82857142857143, "z": -1, "h": 6.833333333333333, "tint": {"grass": "#3a7650", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": -8.242857142857144, "z": -4, "h": 7.5, "tint": {"grass": "#3f7f55", "bark": "#8a6a44"}},
+        {"m": "treeSmall", "x": -6.6571428571428575, "z": -2, "h": 8.166666666666666, "tint": {"grass": "#4b8c5a", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": -4.071428571428571, "z": 0, "h": 5.833333333333333, "tint": {"grass": "#3a7650", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": -1.4857142857142867, "z": -3, "h": 6.5, "tint": {"grass": "#3f7f55", "bark": "#8a6a44"}},
+        {"m": "treeSmall", "x": 0.09999999999999787, "z": -1, "h": 7.166666666666667, "tint": {"grass": "#4b8c5a", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": 2.685714285714284, "z": -4, "h": 7.833333333333334, "tint": {"grass": "#3a7650", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": 5.2714285714285705, "z": -2, "h": 5.5, "tint": {"grass": "#3f7f55", "bark": "#8a6a44"}},
+        {"m": "treeSmall", "x": 7.857142857142857, "z": 0, "h": 6.166666666666667, "tint": {"grass": "#4b8c5a", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": 9.44285714285714, "z": -3, "h": 6.833333333333333, "tint": {"grass": "#3a7650", "bark": "#8a6a44"}},
+        {"m": "treeLarge", "x": 12.028571428571427, "z": -1, "h": 7.5, "tint": {"grass": "#3f7f55", "bark": "#8a6a44"}},
+        {"m": "treeSmall", "x": 14.614285714285712, "z": -4, "h": 8.166666666666666, "tint": {"grass": "#4b8c5a", "bark": "#8a6a44"}}
+      ],
+      "type": "image/webp",
+      "q": 0.86
+    }
+  },
+  {
+    "fn": "strip",
+    "outDir": "public/assets/scenery",
+    "opts": {
+      "name": "rail.webp",
+      "W": 960,
+      "H": 120,
+      "period": 16,
+      "elev": 18,
+      "targetY": 0.6,
+      "seed": 2,
+      "ground": {"shadowOnly": true, "depth": 4, "z": 0},
+      "items": [
+        {"m": "railDouble", "x": -6, "z": 0, "w": 4.02},
+        {"m": "railDouble", "x": -2, "z": 0, "w": 4.02},
+        {"m": "railDouble", "x": 2, "z": 0, "w": 4.02},
+        {"m": "railDouble", "x": 6, "z": 0, "w": 4.02}
+      ],
+      "type": "image/webp",
+      "q": 0.9
+    }
+  },
+  {
+    "fn": "single",
+    "outDir": "public/assets/scenery",
+    "opts": {"name": "flag.webp", "m": "flagCheckers", "h": 5, "W": 200, "H": 420, "elev": 18, "type": "image/webp", "q": 0.9}
+  }
+]

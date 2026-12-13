@@ -1,0 +1,57 @@
+[
+  {
+    "fn": "contact",
+    "outDir": "contact",
+    "opts": {
+      "name": "gallop-1-4.png",
+      "frameW": 384,
+      "frameH": 240,
+      "frames": 10,
+      "scales": [0.62, 1.24],
+      "rows": [
+        {"src": "/public/assets/sprites/gallop-1.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"},
+        {"src": "/public/assets/sprites/gallop-2.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"},
+        {"src": "/public/assets/sprites/gallop-3.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"},
+        {"src": "/public/assets/sprites/gallop-4.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"}
+      ]
+    }
+  },
+  {
+    "fn": "contact",
+    "outDir": "contact",
+    "opts": {
+      "name": "gallop-5-8.png",
+      "frameW": 384,
+      "frameH": 240,
+      "frames": 10,
+      "scales": [0.62, 1.24],
+      "rows": [
+        {"src": "/public/assets/sprites/gallop-5.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"},
+        {"src": "/public/assets/sprites/gallop-6.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"},
+        {"src": "/public/assets/sprites/gallop-7.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"},
+        {"src": "/public/assets/sprites/gallop-8.webp", "shadow": "/public/assets/sprites/gallop-shadow.webp"}
+      ]
+    }
+  },
+  {
+    "fn": "contact",
+    "outDir": "contact",
+    "opts": {
+      "name": "portraits.png",
+      "frameW": 340,
+      "frameH": 280,
+      "frames": 1,
+      "scales": [0.5, 1],
+      "rows": [
+        {"src": "/public/assets/sprites/portrait-1.webp"},
+        {"src": "/public/assets/sprites/portrait-2.webp"},
+        {"src": "/public/assets/sprites/portrait-3.webp"},
+        {"src": "/public/assets/sprites/portrait-4.webp"},
+        {"src": "/public/assets/sprites/portrait-5.webp"},
+        {"src": "/public/assets/sprites/portrait-6.webp"},
+        {"src": "/public/assets/sprites/portrait-7.webp"},
+        {"src": "/public/assets/sprites/portrait-8.webp"}
+      ]
+    }
+  }
+]
