@@ -1,4 +1,5 @@
-import { Track, avatar, clothBadge, CLOTH } from './track.js';
+import { Track, avatar, clothBadge, CLOTH, CLOTH_TEXT } from './track.js';
+import { duelLine, winnerLine, finishValues, FINISH_HOLD_MS } from './view.js';
 import * as f from './format.js';
 
 const $ = (s) => document.querySelector(s);
@@ -19,6 +20,13 @@ function link(href, text, cls) {
 const SOLSCAN = 'https://solscan.io';
 const GECKOTERMINAL = 'https://www.geckoterminal.com/solana/pools';
 const REPLAY_SPEED = 4;
+// A replay opens with the 3-2-1, so its bell comes this long after it starts.
+const PREROLL_MS = 3000;
+// The paddock gives way to the track this long before the bell, so the 3-2-1 plays on the stage.
+const TRACK_BEFORE_BELL_MS = 3500;
+// The result screen comes this long after the official line goes up.
+const RESULT_AFTER_MS = 1600;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---- guest identity and picks (kept in this browser only)
 
@@ -46,12 +54,16 @@ function rememberPick(raceId, lane) {
 // ---- page state
 
 const ui = {
-  status: $('#status'), call: $('#call'), title: $('#race-title'), sub: $('#race-sub'),
-  clock: $('#clock'), notice: $('#notice'), gathering: $('#gathering'), caller: $('#caller'),
-  cards: $('#cards'), monkey: $('#monkey-line'), result: $('#result'), stats: $('#stats'),
-  record: $('#record'), history: $('#history'),
+  status: $('#status'), barRace: $('#bar-race'), call: $('#call'), notice: $('#notice'),
+  title: $('#race-title'), sub: $('#race-sub'), clock: $('#clock'),
+  stageMsg: $('#stage-msg'), stageMsgTitle: $('#stage-msg-title'), stageMsgSub: $('#stage-msg-sub'),
+  wait: $('#wait'), callerBox: $('#caller-box'), caller: $('#caller'), duel: $('#duel'),
+  fieldTitle: $('#field-title'), fieldSub: $('#field-sub'), monkey: $('#monkey'), cards: $('#cards'),
+  pickbar: $('#pickbar'), pickNow: $('#pick-now'), pickClock: $('#pick-clock'), justWatch: $('#just-watch'),
+  result: $('#result'), stats: $('#stats'), record: $('#record'), history: $('#history'),
+  race: $('#race'), numbers: $('#numbers'), toast: $('#toast'),
 };
-const track = new Track($('#track'));
+const track = new Track($('#track'), { board: $('#board'), strip: $('#strip') });
 
 let state = null;
 let offset = 0;
@@ -62,12 +74,20 @@ let replayRetryAt = 0;
 let missingReplay = false;
 const pinnedReplay = location.pathname.match(/^\/race\/(\d{8}-\d{6}-[0-9a-f]{4})$/)?.[1] || null;
 let followLive = !pinnedReplay;
+// Which screen leads the page: 'empty', 'gathering', 'pick', 'race' or 'result' (style.css orders the sections).
+let screen = document.body.dataset.screen;
+let cardsKey = '';
+let crowdEls = new Map();
+let resultKey = '';
+let duelKey = '';
 
 const serverNow = () => Date.now() + offset;
 const raceLength = (race) => (race.bellAt && race.finishAt ? race.finishAt - race.bellAt : race.settings.raceSeconds * 1000);
 const runnerAt = (race, lane) => race.runners.find((r) => r.lane === lane);
 // Same-name runners are common, so the caller adds the first 4 characters of the token address.
 const label = (r) => `${r.symbol} ${f.tag(r.mint)} (#${r.lane})`;
+const raceTime = (race) => (view?.kind === 'live' ? race.paddockEndsAt : race.bellAt);
+const raceName = (race) => `Race of ${f.dayUtc(raceTime(race))} ${f.timeUtc(raceTime(race))}`;
 
 async function getJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
@@ -138,6 +158,12 @@ function addCall(text) {
   const li = el('li', null, text);
   ui.caller.prepend(li);
   while (ui.caller.children.length > 4) ui.caller.lastChild.remove();
+  ui.callerBox.hidden = false;
+}
+
+function clearCalls() {
+  ui.caller.replaceChildren();
+  ui.callerBox.hidden = true;
 }
 
 // ---- positions
@@ -167,8 +193,13 @@ function interp(frames, t) {
 function liveTargets() {
   const race = view.race;
   if (race.result) return officialTargets(race);
+  return streamValues();
+}
+
+// The last values from the price stream: where the horses stood at the post.
+function streamValues() {
   const last = view.frames[view.frames.length - 1];
-  return last ? last.slice(1) : race.runners.map(() => 0);
+  return last ? last.slice(1) : view.race.runners.map(() => 0);
 }
 
 function liveProgress() {
@@ -181,21 +212,28 @@ function liveProgress() {
 // ---- views
 
 function startLive(race) {
-  view = { kind: 'live', race, frames: (race.frames || []).slice(), caller: new Caller(race), announced: new Set() };
+  view = { kind: 'live', race, frames: (race.frames || []).slice(), caller: new Caller(race), announced: new Set(), finish: null, showResult: false, intro: null };
   track.setField(race.runners);
   track.progressFn = liveProgress;
   track.setTargets(liveTargets());
   track.snap();
-  ui.caller.replaceChildren();
-  if (race.result) view.announced.add('result');
+  clearCalls();
+  // A page opened on a finished race goes straight to the result.
+  if (race.result) {
+    view.announced.add('result');
+    view.showResult = true;
+  }
   renderRace();
 }
 
 function mergeLive(race) {
   const frames = view.frames;
+  const hadResult = !!view.race.result;
   view.race = race;
   if ((race.frames?.length || 0) > frames.length) view.frames = race.frames.slice();
-  track.setTargets(liveTargets());
+  // The official result has just come in: the board eases to it instead of jumping.
+  if (race.result && !hadResult && !view.showResult) startFinish(streamValues(), true);
+  if (!view.finish) track.setTargets(liveTargets());
 }
 
 // Loads a recorded race: the one in the address, or the latest. A failed load waits
@@ -219,24 +257,27 @@ async function startReplay(id) {
     renderRace();
     return;
   }
-  view = { kind: 'replay', race, frames: race.frames || [], caller: new Caller(race), started: performance.now(), lastSec: -1, done: false };
+  view = { kind: 'replay', race, frames: race.frames || [], caller: new Caller(race), started: performance.now() + PREROLL_MS, lastSec: -1, done: false, finish: null, showResult: false, intro: null };
   track.setField(race.runners);
   track.progressFn = () => (view.done ? 1 : Math.min(1, ((performance.now() - view.started) * REPLAY_SPEED) / raceLength(view.race)));
   track.setTargets(race.runners.map(() => 0));
   track.snap();
-  ui.caller.replaceChildren();
+  clearCalls();
   renderRace();
 }
 
 function replayAgain() {
   if (view?.kind !== 'replay') return;
-  view.started = performance.now();
+  view.started = performance.now() + PREROLL_MS;
   view.done = false;
   view.lastSec = -1;
   view.caller = new Caller(view.race);
+  view.finish = null;
+  view.showResult = false;
+  view.intro = null;
   track.setTargets(view.race.runners.map(() => 0));
   track.snap();
-  ui.caller.replaceChildren();
+  clearCalls();
   renderRace();
 }
 
@@ -258,6 +299,57 @@ function officialLine(race) {
   return `Official: ${label(lanes[0])} wins at ${f.pct(res.pct[lanes[0].lane])}.`;
 }
 
+// ---- the finish
+// The board holds the last live % while the banner shows, eases to the official %, and the
+// official line goes up once it has landed. The result screen follows. On a live race the
+// result comes in after the photo, so a banner says so.
+
+function startFinish(from, live = false) {
+  view.finish = { from: from.slice(), at: performance.now(), official: false, officialAt: 0 };
+  if (live) track.moment('Official result', FINISH_HOLD_MS, 'official');
+}
+
+function stepFinish(now) {
+  const fin = view?.finish;
+  if (!fin || view.showResult) return;
+  if (!fin.official) {
+    const { values, official } = finishValues(fin.from, officialTargets(view.race), now - fin.at);
+    track.setTargets(values);
+    if (official && track.disp.every((v, i) => v === track.target[i])) {
+      fin.official = true;
+      fin.officialAt = now;
+      announce('result', officialLine(view.race));
+      renderRace();
+    }
+  } else if (now - fin.officialAt >= RESULT_AFTER_MS) {
+    view.showResult = true;
+    renderRace();
+  }
+}
+
+// A live race that ended with no official result: the server called it off.
+const calledOff = () => view?.kind === 'live' && !view.race.result && state?.phase === 'idle';
+
+// ---- the 3-2-1 at the bell. A page opened after the bell gets none.
+
+function msToBell() {
+  if (view?.kind === 'live') return view.race.paddockEndsAt - serverNow();
+  if (view?.kind === 'replay') return view.started - performance.now();
+  return null;
+}
+
+function runIntro() {
+  const ms = msToBell();
+  if (ms === null || view.done || view.finish) return;
+  const intro = view.intro || (view.intro = { armed: ms > 0, last: null });
+  if (!intro.armed) return;
+  const step = ms > 3000 ? null : ms > 2000 ? '3' : ms > 1000 ? '2' : ms > 0 ? '1' : ms > -1300 ? 'go' : 'over';
+  if (!step || step === intro.last) return;
+  intro.last = step;
+  if (step === 'go') track.moment('And they are off', 1300, 'go');
+  else if (step !== 'over') track.moment(step, 950, 'count');
+}
+
 // ---- state from the server
 
 function onState(s) {
@@ -271,9 +363,13 @@ function onState(s) {
     if (!view || view.kind !== 'live' || view.race.id !== liveRace.id) startLive(liveRace);
     else mergeLive(liveRace);
     if (s.phase === 'photo') announce('photo', 'Past the post. Reading the trades on Solana for the official result.');
-    if (s.phase === 'result' && view.race.result) {
-      announce('result', officialLine(view.race));
-      if (prevPhase && prevPhase !== 'result') refreshPanels();
+    if (s.phase === 'result' && view.race.result && prevPhase && prevPhase !== 'result') refreshPanels();
+  } else if (s.phase === 'gathering' && followLive) {
+    // The next race is being called: the track stays empty until its field is in.
+    if (view) {
+      view = null;
+      track.setField([]);
+      clearCalls();
     }
   } else if (s.phase === 'idle' && view?.kind === 'live' && view.race.id === s.race?.id) {
     mergeLive(s.race);
@@ -290,28 +386,47 @@ function onFrame({ id, frame }) {
   for (const line of view.caller.sample(frame[0], frame.slice(1))) addCall(line);
 }
 
-// ---- rendering
+// ---- screens
 
 function yourPick(race) {
   if (view?.kind === 'live' && state?.race?.id === race.id && state.race.yourPick) return state.race.yourPick;
   return myPicks[race.id] ?? null;
 }
 
+function screenFor() {
+  if (!view) return state?.phase === 'gathering' && followLive ? 'gathering' : 'empty';
+  if (view.showResult || calledOff()) return 'result';
+  if (view.kind === 'live' && state?.phase === 'paddock' && view.race.paddockEndsAt - serverNow() > TRACK_BEFORE_BELL_MS) return 'pick';
+  return 'race';
+}
+
+function setScreen(next) {
+  if (next === screen) return;
+  screen = next;
+  document.body.dataset.screen = next;
+  // The new screen comes in at the top. A visitor reading the stats further down stays put.
+  if (window.scrollY > 0 && window.scrollY + innerHeight / 2 < ui.numbers.offsetTop) window.scrollTo(0, 0);
+}
+
+// ---- rendering
+
 function renderRace() {
+  setScreen(screenFor());
   const race = view?.race;
   const phase = state?.phase;
   const live = view?.kind === 'live';
 
-  // status pill
+  // status chip
   let status = 'Idle', cls = '';
   if (phase === 'gathering') { status = 'Picking the field'; cls = 'paddock'; }
   else if (live && phase === 'paddock') { status = 'Paddock'; cls = 'paddock'; }
   else if (live && phase === 'running') { status = 'Live'; cls = 'live'; }
   else if (live && phase === 'photo') { status = 'Photo finish'; cls = 'live'; }
-  else if (live && (phase === 'result' || phase === 'idle')) { status = 'Result'; }
-  else if (view?.kind === 'replay') { status = 'Replay'; cls = 'replay'; }
+  else if (live && (phase === 'result' || phase === 'idle')) { status = 'Result'; cls = 'result'; }
+  else if (view?.kind === 'replay') { status = `Replay ${REPLAY_SPEED}x`; cls = 'replay'; }
   ui.status.textContent = status;
-  ui.status.className = `pill ${cls}`;
+  ui.status.className = `chip${cls ? ` chip-${cls}` : ''}`;
+  ui.barRace.textContent = race ? raceName(race) : '';
 
   // call button
   const canWatchLive = !followLive && state?.race && ['paddock', 'running', 'photo'].includes(phase);
@@ -331,10 +446,16 @@ function renderRace() {
     ui.call.hidden = true;
   }
 
-  ui.gathering.hidden = phase !== 'gathering';
+  // A race that was called off says why in the result panel, not up here too.
   const notice = localNotice || (phase === 'idle' ? state?.notice : null);
-  ui.notice.hidden = !notice;
-  ui.notice.textContent = notice || '';
+  const shown = notice && !(screen === 'result' && calledOff() && notice === state?.notice) ? notice : null;
+  ui.notice.hidden = !shown;
+  ui.notice.textContent = shown || '';
+
+  renderWait();
+  renderCards();
+  renderResult();
+  renderDuel();
 
   if (!race) {
     ui.sub.replaceChildren();
@@ -353,20 +474,18 @@ function renderRace() {
       ui.title.textContent = text.title;
       ui.sub.textContent = text.sub;
     }
-    ui.cards.replaceChildren();
-    ui.monkey.textContent = '';
-    ui.result.hidden = true;
+    renderStageMsg();
     return;
   }
+  ui.stageMsg.hidden = true;
 
   if (live) {
     ui.title.textContent = `Race ${f.dayUtc(race.paddockEndsAt)} ${f.timeUtc(race.paddockEndsAt)}`;
     ui.sub.textContent = {
       paddock: 'Picks close at the bell. Read the cards below and pick a horse.',
       running: 'Live. Positions are price changes since the bell, from the Coingecko price stream.',
-      photo: race.photo?.lagSec > 20
-        ? `Photo finish. Waiting for each pool's trades on Solana to come through the API, which is running about ${race.photo.lagSec} s behind right now. If they don't arrive in time, the result uses feed prices.`
-        : 'Photo finish. Waiting for each pool\'s trades on Solana to come through the API.',
+      // The photo finish has its own strip under the stage.
+      photo: '',
       result: 'Official result below.',
       idle: 'Official result below.',
       gathering: 'Official result below.',
@@ -378,8 +497,74 @@ function renderRace() {
   }
   track.setGallop((live && phase === 'running') || (view.kind === 'replay' && !view.done));
   track.setMarks({ favourite: race.favouriteLane, monkey: race.monkey.lane, you: yourPick(race) });
-  renderCards();
-  renderResult();
+  // Live % come from the stream; the board says so until the official % have landed.
+  track.setNote(live && (phase === 'running' || phase === 'photo' || (view.finish && !view.finish.official)) ? 'Live, not official' : '');
+}
+
+// The message on an empty stage: the next field being picked, a missing race, or no races yet.
+function renderStageMsg() {
+  if (screen === 'gathering') {
+    ui.stageMsgTitle.textContent = 'Picking the field';
+    ui.stageMsgSub.textContent = 'Reading new Solana pools and checking which are still trading. The paddock opens in a few seconds.';
+  } else {
+    ui.stageMsgTitle.textContent = ui.title.textContent;
+    ui.stageMsgSub.replaceChildren(...[...ui.sub.childNodes].map((n) => n.cloneNode(true)));
+  }
+  ui.stageMsg.hidden = !(screen === 'gathering' || screen === 'empty');
+}
+
+function photoLine(race) {
+  return race.photo?.lagSec > 20
+    ? `Photo finish. Waiting for each pool's trades on Solana to come through the API, which is running about ${race.photo.lagSec} s behind right now. If they don't arrive in time, the result uses feed prices.`
+    : 'Photo finish. Waiting for each pool\'s trades on Solana to come through the API.';
+}
+
+// The strip under the stage while the server reads the trades for the official result.
+function renderWait() {
+  const race = view?.race;
+  const on = view?.kind === 'live' && state?.phase === 'photo' && !race.result;
+  ui.wait.hidden = !on;
+  if (!on) return;
+  const p = race.photo;
+  const head = p ? `Reading the trades on Solana: ${p.checked} of ${p.total}` : 'Reading the trades on Solana';
+  const line = photoLine(race);
+  if (ui.wait.dataset.text === head + line) return;
+  ui.wait.dataset.text = head + line;
+  ui.wait.replaceChildren(el('b', null, head), el('span', null, line));
+}
+
+// Your pick against the Monkey's, under the board.
+function renderDuel() {
+  const race = view?.race;
+  if (!race) {
+    if (duelKey) ui.duel.replaceChildren();
+    duelKey = '';
+    return;
+  }
+  const snap = track.snapshot();
+  const lanes = race.runners.map((r) => r.lane);
+  const pick = yourPick(race);
+  const monkey = race.monkey.lane;
+  const d = duelLine({ pick, monkey, lanes, places: snap.places, values: snap.values, b: snap.b });
+  const at = (lane) => snap.labels[lanes.indexOf(lane)] ?? '–';
+  const key = [race.id, pick, pick ? at(pick) : '', at(monkey), d.text].join('|');
+  if (key === duelKey) return;
+  duelKey = key;
+  const side = (cls, who, lane) => {
+    const s = el('div', `duel-side ${cls}`);
+    s.append(el('span', 'duel-who', who), el('span', 'duel-place', lane ? at(lane) : '–'));
+    const h = el('span', 'duel-horse');
+    if (lane) h.append(clothBadge(lane), el('span', 'r-sym', runnerAt(race, lane).symbol));
+    else h.append(el('span', 'duel-none', 'No pick'));
+    s.append(h);
+    return s;
+  };
+  ui.duel.replaceChildren(
+    side('duel-you', 'Your pick', pick),
+    el('span', 'duel-vs', 'vs'),
+    side('duel-monkey', 'Monkey', monkey),
+    el('p', `duel-line${d.tone ? ` ${d.tone}` : ''}`, d.text),
+  );
 }
 
 function cardLines(r) {
@@ -408,75 +593,189 @@ function cardLines(r) {
   return lines;
 }
 
-function card(r, race, { pickable, picked, crowd }) {
+function facts(lines) {
+  const ul = el('ul', 'facts');
+  for (const [text, cls] of lines) ul.append(el('li', cls, text));
+  return ul;
+}
+
+function portrait(lane) {
+  const img = new Image(340, 280);
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = `/assets/sprites/portrait-${lane}.webp`;
+  // No portrait: the card keeps its number on the turf.
+  img.addEventListener('error', () => img.remove());
+  return img;
+}
+
+function card(r, race, { pickable, picked }) {
+  const k = (r.lane - 1) % 8;
   const c = el('article', `card${picked ? ' picked' : ''}`);
-  c.style.setProperty('--cloth', CLOTH[(r.lane - 1) % 8]);
+  c.style.setProperty('--cloth', CLOTH[k]);
+  c.style.setProperty('--cloth-text', CLOTH_TEXT[k]);
 
-  const head = el('div', 'card-head');
-  const title = el('div', 'card-title');
+  const art = el('div', 'card-art');
+  art.append(el('span', 'cloth-big', String(r.lane)), portrait(r.lane));
+
+  const body = el('div', 'card-body');
+  const id = el('div', 'card-id');
+  const names = el('div');
   const sym = el('div', 'card-sym', r.symbol);
-  sym.append(' ', el('small', null, f.tag(r.mint)));
-  title.append(sym, el('div', 'card-name', r.name || ' '));
-  head.append(clothBadge(r.lane), avatar(r, 'md'), title);
-  c.append(head);
+  sym.append(el('small', null, f.tag(r.mint)));
+  names.append(sym, el('div', 'card-name', r.name || ' '));
+  id.append(avatar(r, 'md'), names);
+  body.append(id);
 
-  const badges = el('div', 'card-badges');
-  if (r.lane === race.favouriteLane) badges.append(el('span', 'mark mark-fav', 'FORM FAVOURITE'));
-  if (r.lane === race.monkey.lane) badges.append(el('span', 'mark mark-monkey', "MONKEY'S PICK"));
-  if (picked) badges.append(el('span', 'mark mark-you', 'YOUR PICK'));
-  if (badges.childElementCount) c.append(badges);
+  const tags = el('div', 'tags');
+  if (r.lane === race.favouriteLane) tags.append(el('span', 'tag tag-form', 'Form favourite'));
+  if (r.lane === race.monkey.lane) tags.append(el('span', 'tag tag-monkey', "Monkey's pick"));
+  if (picked) tags.append(el('span', 'tag tag-you', 'Your pick'));
+  if (tags.childElementCount) body.append(tags);
 
   const form = el('div', 'form');
-  form.append('Form ', el('b', null, r.form.score.toFixed(1)), ' / 10');
+  const score = el('span');
+  score.append('Form ', el('b', null, r.form.score.toFixed(1)), ' / 10');
   const bar = el('div', 'form-bar');
-  const fill = el('span');
-  fill.style.width = `${Math.max(0, Math.min(100, r.form.score * 10))}%`;
-  bar.append(fill);
-  form.append(bar);
-  c.append(form);
+  bar.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 10; i++) bar.append(el('i', r.form.score >= i + 1 ? 'on' : r.form.score >= i + 0.5 ? 'half' : null));
+  form.append(score, bar);
+  body.append(form);
 
-  const ul = el('ul');
-  for (const [text, cls] of cardLines(r)) ul.append(el('li', cls, text));
-  c.append(ul);
+  // The first lines and any warning show; the rest fold away.
+  const lines = cardLines(r);
+  const top = lines.filter(([, cls], i) => i < 3 || cls === 'warn');
+  const rest = lines.filter((x) => !top.includes(x));
+  body.append(facts(top));
+  if (rest.length) {
+    const more = el('details', 'more');
+    more.append(el('summary', null, 'More about this token'), facts(rest));
+    body.append(more);
+  }
 
-  const links = el('div', 'links');
+  const links = el('div', 'card-links');
   links.append(link(`${GECKOTERMINAL}/${r.pool}`, 'Pool'), link(`${SOLSCAN}/token/${r.mint}`, 'Token'));
   if (r.creator) links.append(link(`${SOLSCAN}/account/${r.creator.address}`, 'Creator'));
-  c.append(links);
+  body.append(links);
 
   const foot = el('div', 'card-foot');
-  foot.append(el('span', 'crowd', crowd ? f.plural(crowd, 'pick') : pickable ? 'No picks yet' : 'No picks'));
+  const crowd = el('span', 'crowd');
+  crowdEls.set(r.lane, crowd);
+  foot.append(crowd);
   if (pickable) {
-    const b = el('button', `btn btn-small${picked ? '' : ' btn-ghost'}`, picked ? 'Your pick' : `Pick #${r.lane}`);
+    const b = el('button', `btn ${picked ? 'btn-ghost' : 'btn-gold'}`, picked ? 'Your pick' : `Pick #${r.lane}`);
     b.type = 'button';
     b.addEventListener('click', () => doPick(r.lane));
     foot.append(b);
   }
-  c.append(foot);
+  body.append(foot);
+  c.append(art, body);
   return c;
+}
+
+function renderMonkey(race) {
+  const m = race.monkey;
+  const text = el('div');
+  text.append(el('b', null, `The Monkey picked #${m.lane}`));
+  const p = el('p');
+  if (m.slot && m.blockhash) {
+    p.append(
+      'Drawn from Solana block ',
+      link(`${SOLSCAN}/block/${m.slot}`, m.slot.toLocaleString()),
+      ', hash ',
+      el('code', 'hash-full', m.blockhash),
+      el('code', 'hash-short', f.short(m.blockhash, 6)),
+      '.',
+    );
+  } else {
+    p.textContent = 'No Solana block could be read in time, so this draw was made on the server and cannot be checked.';
+  }
+  text.append(p);
+  const face = el('span', 'monkey-face');
+  face.setAttribute('aria-hidden', 'true');
+  ui.monkey.replaceChildren(face, text);
+  ui.monkey.hidden = false;
 }
 
 function renderCards() {
   const race = view?.race;
-  ui.cards.replaceChildren();
-  if (!race) return;
+  const picking = screen === 'pick';
+  ui.pickbar.hidden = !picking;
+  ui.fieldTitle.textContent = picking ? 'Pick your horse' : 'The field';
+  if (!race) {
+    if (cardsKey) {
+      ui.cards.replaceChildren();
+      ui.monkey.replaceChildren();
+      crowdEls = new Map();
+    }
+    ui.monkey.hidden = true;
+    ui.fieldSub.textContent = '';
+    cardsKey = '';
+    return;
+  }
   const pickable = view.kind === 'live' && state?.phase === 'paddock';
   const crowd = race.result?.crowd || race.crowd || {};
   const mine = yourPick(race);
-  for (const r of race.runners) ui.cards.append(card(r, race, { pickable, picked: mine === r.lane, crowd: crowd[r.lane] || 0 }));
-  const m = race.monkey;
-  ui.monkey.replaceChildren();
-  if (m.slot && m.blockhash) {
-    ui.monkey.append(
-      `The Monkey picked #${m.lane}, drawn from Solana block `,
-      link(`${SOLSCAN}/block/${m.slot}`, m.slot.toLocaleString()),
-      ', hash ',
-      el('code', 'hash', m.blockhash),
-      '.',
-    );
-  } else {
-    ui.monkey.append(`The Monkey picked #${m.lane}. No Solana block could be read in time, so this draw was made on the server and cannot be checked.`);
+  ui.fieldSub.textContent = pickable ? 'Picks close at the bell. Read the cards below and pick a horse.'
+    : view.kind === 'replay' ? 'Picks are closed on replays.'
+    : 'Picks closed at the bell.';
+  // Cards are built once per field and pick; the pick counts change in place.
+  const key = JSON.stringify([race.id, pickable, mine, race.favouriteLane, race.monkey.lane]);
+  if (key !== cardsKey) {
+    cardsKey = key;
+    crowdEls = new Map();
+    ui.cards.replaceChildren(...race.runners.map((r) => card(r, race, { pickable, picked: mine === r.lane })));
+    renderMonkey(race);
   }
+  for (const r of race.runners) {
+    const n = crowd[r.lane] || 0;
+    const text = n ? f.plural(n, 'pick') : pickable ? 'No picks yet' : 'No picks';
+    const span = crowdEls.get(r.lane);
+    if (span && span.textContent !== text) span.textContent = text;
+  }
+  if (picking) {
+    renderPickbar(race, mine);
+    queueBarCheck();
+  }
+}
+
+// The sticky bar on the pick screen: your pick or a reminder, the time to the bell, and a way to the track.
+function renderPickbar(race, mine) {
+  const key = `${race.id}|${mine}`;
+  if (ui.pickNow.dataset.key === key) return;
+  ui.pickNow.dataset.key = key;
+  if (mine) {
+    ui.pickNow.replaceChildren(el('span', 'pick-label', 'Your pick'), clothBadge(mine), el('span', 'r-sym', runnerAt(race, mine).symbol));
+  } else {
+    ui.pickNow.replaceChildren('Picks close at the bell');
+  }
+  ui.justWatch.textContent = mine ? 'Watch the race' : 'Just watch';
+}
+
+// The bar fades out and lets taps through while a Pick button is under it, so it never covers one.
+let barCheckQueued = false;
+function queueBarCheck() {
+  if (barCheckQueued) return;
+  barCheckQueued = true;
+  requestAnimationFrame(() => {
+    barCheckQueued = false;
+    const bar = ui.pickbar;
+    if (bar.hidden) return;
+    const b = bar.getBoundingClientRect();
+    const under = [...ui.cards.querySelectorAll('.card-foot .btn')].some((x) => {
+      const r = x.getBoundingClientRect();
+      return r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right;
+    });
+    bar.classList.toggle('yield', under);
+  });
+}
+
+function renderPickClock() {
+  if (screen !== 'pick' || view?.kind !== 'live') return;
+  const text = f.clock(view.race.paddockEndsAt - serverNow());
+  if (ui.pickClock.dataset.text === text) return;
+  ui.pickClock.dataset.text = text;
+  ui.pickClock.replaceChildren(text, el('small', null, 'to the bell'));
 }
 
 // No trade between the bell and the finish: both ends pinned the same trade.
@@ -492,75 +791,230 @@ function activityLine(x) {
   return `${a.complete ? '' : 'at least '}${f.plural(a.trades, 'trade')} by ${f.plural(a.wallets, 'wallet')} during the race; bought ${f.usd(a.buyUsd)}, sold ${f.usd(a.sellUsd)}`;
 }
 
-function renderResult() {
-  const race = view?.race;
-  const res = race?.result;
-  const show = !!res && (view.kind === 'live' ? state?.phase !== 'photo' : view.done);
-  ui.result.hidden = !show;
-  if (!show) return;
-  ui.result.replaceChildren();
-  const head = el('div', 'panel-head');
+const pctClass = (p) => (p === null || p === undefined ? 'none' : p > 0 ? 'up' : p < 0 ? 'down' : '');
+
+function placeEl(n) {
+  const s = el('span', 'pos');
+  const o = f.ordinal(n);
+  const m = o.match(/^(\d+)(\D+)$/);
+  if (m) s.append(m[1], el('sup', null, m[2]));
+  else s.append(o);
+  return s;
+}
+
+function marksOf(race, lane, mine) {
+  const marks = el('span', 'r-marks');
+  if (lane === mine) marks.append(el('span', 'tag tag-you', 'You'));
+  if (lane === race.monkey.lane) marks.append(el('span', 'tag tag-monkey', 'Monkey'));
+  if (lane === race.result.favouriteLane) marks.append(el('span', 'tag tag-form', 'Form'));
+  return marks;
+}
+
+// Top three on the podium. Runners on the same place share a step.
+function podium(race) {
+  const res = race.result;
+  const box = el('div', 'podium');
+  for (const place of [2, 1, 3]) {
+    const xs = res.runners.filter((x) => x.place === place).sort((a, b) => a.lane - b.lane);
+    const step = el('div', `step s${place}`);
+    box.append(step);
+    if (!xs.length) continue;
+    const horses = el('div', `step-horses${xs.length > 1 ? ' many' : ''}`);
+    const who = el('div', 'step-who');
+    for (const x of xs) {
+      const r = runnerAt(race, x.lane);
+      horses.append(portrait(r.lane));
+      const h = el('span', 'horse');
+      h.append(clothBadge(r.lane), avatar(r), el('span', 'r-sym', r.symbol));
+      who.append(h);
+    }
+    const block = el('div', 'step-block');
+    block.append(f.ordinal(place), el('small', null, f.pct(xs[0].pct)));
+    step.append(horses, who, block);
+  }
+  return box;
+}
+
+// The winner card: the official % of the winning horse, and where the prices came from.
+function winnerCard(race) {
+  const w = winnerLine(race);
+  const box = el('div', 'winner');
+  if (!w) return box;
+  box.append(el('span', 'winner-head', w.heading));
+  for (const lane of w.lanes) {
+    const r = runnerAt(race, lane);
+    const who = el('div', 'winner-who');
+    who.append(clothBadge(lane), avatar(r, 'md'), el('span', 'winner-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)));
+    box.append(who);
+  }
+  box.append(el('div', `winner-pct ${pctClass(w.pct)}`, f.pct(w.pct)));
+  box.append(el('p', 'winner-line', w.line));
+  return box;
+}
+
+function verdictBox(race, mine) {
+  const res = race.result;
+  const v = el('div', 'verdict');
+  const place = (lane) => res.places[lane] ?? null;
+  const finished = (who, lane) => (place(lane) ? `${who}, #${lane}, finished ${f.ordinal(place(lane))}.` : `${who}, #${lane}, has no result.`);
+  const m = race.monkey.lane;
+  let verdict = '';
+  if (mine) {
+    const yp = place(mine), mp = place(m);
+    if (mine === m) verdict = 'Same horse as the Monkey.';
+    else if (yp && mp) verdict = yp < mp ? 'You beat the Monkey.' : yp > mp ? 'The Monkey wins this one.' : 'Dead heat with the Monkey.';
+  }
+  const lines = [];
+  if (mine) lines.push([mine, finished('Your pick', mine)]);
+  lines.push([m, finished("The Monkey's pick", m)]);
+  lines.push([res.favouriteLane, finished('The form favourite', res.favouriteLane)]);
+  if (res.crowdLane) lines.push([res.crowdLane, finished(`The crowd's pick (${f.plural(res.pickCount, 'pick')})`, res.crowdLane)]);
+  // With no verdict, the first line leads.
+  const stamp = el('p', `stamp${verdict === 'You beat the Monkey.' ? '' : ' lost'}`);
+  const icon = el('span', 'stamp-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  stamp.append(icon, el('b', null, verdict || lines[0][1]));
+  v.append(stamp);
+  for (const [lane, text] of verdict ? lines : lines.slice(1)) {
+    const r = runnerAt(race, lane);
+    const p = el('p', 'vline');
+    const horse = el('span', 'horse');
+    horse.append(clothBadge(lane), el('span', 'r-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)));
+    p.append(horse, el('span', 'vtext', text));
+    const pct = res.pct[lane];
+    if (pct !== null && pct !== undefined) p.append(el('span', `vpct ${pctClass(pct)}`, f.pct(pct)));
+    v.append(p);
+  }
+  return v;
+}
+
+function placings(race, mine) {
+  const res = race.result;
+  const wrap = el('div', 'placings-wrap');
+  const head = el('div', 'placings-head');
   const src = el('span', 'src');
   src.append(link('https://www.coingecko.com/en/api/', 'Powered by Coingecko API', 'attrib'), " · Monkey's block from Solana");
-  head.append(el('h2', null, 'Official result'), src);
-  ui.result.append(head);
-  ui.result.append(el('p', 'fine', 'Each price is a Solana trade, linked, unless marked feed price. For each end the server takes the last few trades before the bell or the finish and uses the one nearest their median price.'));
-
+  head.append(el('h3', null, 'All runners'), src);
   const ol = el('ol', 'placings');
   const rows = [...res.runners].sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || a.lane - b.lane);
   for (const x of rows) {
     const r = runnerAt(race, x.lane);
-    const li = el('li', 'placing');
-    li.append(el('span', 'pos', f.ordinal(x.place)), clothBadge(r.lane), avatar(r));
-    const sym = el('span', 'sym', r.symbol);
-    sym.append(' ', el('small', null, f.tag(r.mint)));
-    li.append(sym);
-    const p = el('span', `pct ${x.pct > 0 ? 'up' : x.pct < 0 ? 'down' : ''}`, x.pct === null ? 'no result' : f.pct(x.pct));
-    li.append(p);
+    const li = el('li', `placing${x.lane === mine ? ' you' : ''}`);
+    const name = el('span', 'r-name');
+    name.append(el('span', 'r-sym', r.symbol), el('span', 'r-tag', f.tag(r.mint)), marksOf(race, x.lane, mine));
+    li.append(placeEl(x.place), clothBadge(r.lane), avatar(r), name);
+    li.append(el('span', `r-pct ${pctClass(x.pct)}`, x.pct === null ? 'no result' : f.pct(x.pct)));
     const tx = el('span', 'tx');
     if (x.pct === null) tx.append(el('span', null, 'no price'));
     else if (sameTrade(x)) tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'last trade'));
     else if (x.start?.tx && x.finish?.tx) {
       tx.append(link(`${SOLSCAN}/tx/${x.start.tx}`, 'start trade'), link(`${SOLSCAN}/tx/${x.finish.tx}`, 'finish trade'));
     } else tx.append(el('span', null, 'feed price'));
-    li.append(tx);
-    li.append(el('span', 'act', activityLine(x)));
+    li.append(tx, el('span', 'act', activityLine(x)));
     ol.append(li);
   }
-  ui.result.append(ol);
+  wrap.append(head, ol);
+  return wrap;
+}
 
-  const v = el('div', 'verdicts');
-  const place = (lane) => res.places[lane] ?? null;
-  const finished = (who, lane) => (place(lane) ? `${who}, #${lane}, finished ${f.ordinal(place(lane))}.` : `${who}, #${lane}, has no result.`);
-  const m = race.monkey.lane;
-  const mine = yourPick(race);
-  if (mine) {
-    const yp = place(mine), mp = place(m);
-    let verdict = '';
-    if (mine === m) verdict = 'Same horse as the Monkey.';
-    else if (yp && mp) verdict = yp < mp ? 'You beat the Monkey.' : yp > mp ? 'The Monkey wins this one.' : 'Dead heat with the Monkey.';
-    v.append(el('p', 'big', `${finished('Your pick', mine)} ${finished("The Monkey's pick", m)} ${verdict}`.trim()));
-  } else {
-    v.append(el('p', 'big', finished("The Monkey's pick", m)));
+function renderResult() {
+  const race = view?.race;
+  const show = screen === 'result' && !!race;
+  ui.result.hidden = !show;
+  if (!show) {
+    resultKey = '';
+    return;
   }
-  v.append(el('p', null, finished('The form favourite', res.favouriteLane)));
-  if (res.crowdLane) v.append(el('p', null, finished(`The crowd's pick (${f.plural(res.pickCount, 'pick')})`, res.crowdLane)));
+  const res = race.result;
+  const mine = yourPick(race);
+  const why = res ? null : state?.notice || null;
+  const key = JSON.stringify([race.id, view.kind, mine, !!res, why]);
+  if (key === resultKey) return;
+  resultKey = key;
+
+  const box = el('div', 'result-card');
+  const ribbon = el('div', 'ribbon');
+  const h = el('h2', null, res ? 'Official result' : 'No official result');
+  h.id = 'result-title';
+  ribbon.append(h);
+  const meta = el('p', 'result-meta');
+  if (view.kind === 'replay') meta.append(el('span', 'chip chip-replay', `Replay ${REPLAY_SPEED}x`));
+  meta.append(raceName(race));
+  box.append(ribbon, meta);
+  if (!res) {
+    // Called off: fewer than half the field settled, or the race stopped. The server says which.
+    if (why) box.append(el('p', 'result-void', why));
+    ui.result.replaceChildren(box);
+    return;
+  }
+  box.append(el('p', 'result-void', officialLine(race)));
+  box.append(el('p', 'result-sub', 'Each price is a Solana trade, linked, unless marked feed price. For each end the server takes the last few trades before the bell or the finish and uses the one nearest their median price.'));
+  const top = el('div', 'result-top');
+  top.append(podium(race), winnerCard(race));
+  box.append(top, verdictBox(race, mine), placings(race, mine));
+
+  const actions = el('div', 'result-actions');
+  const share = el('button', 'btn btn-ghost', 'Share');
+  share.type = 'button';
+  share.addEventListener('click', () => shareResult(race));
+  actions.append(share);
   if (view.kind === 'replay') {
-    const again = el('button', 'btn btn-small btn-ghost', 'Watch again');
+    const again = el('button', 'btn btn-gold', 'Watch again');
     again.type = 'button';
     again.addEventListener('click', replayAgain);
-    v.append(again);
+    actions.append(again);
   }
-  ui.result.append(v);
+  box.append(actions);
+  ui.result.replaceChildren(box);
+}
+
+// Share: the text and the race's own link. Falls back to the clipboard.
+async function shareResult(race) {
+  const res = race.result;
+  const end = (lane) => (res.places[lane] ? `finished ${f.ordinal(res.places[lane])}` : 'has no result');
+  const mine = yourPick(race);
+  const m = race.monkey.lane;
+  const lines = [`Long Tail Derby. ${raceName(race)}.`, officialLine(race)];
+  if (mine) lines.push(`My pick, #${mine}, ${end(mine)}. The Monkey's pick, #${m}, ${end(m)}.`);
+  else lines.push(`The Monkey's pick, #${m}, ${end(m)}.`);
+  lines.push('No money involved.');
+  const text = lines.join('\n');
+  const url = `${location.origin}/race/${race.id}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Long Tail Derby', text, url });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    toast('Result copied.');
+  } catch {
+    toast('Could not copy here.');
+  }
+}
+
+let toastTimer = 0;
+function toast(text) {
+  ui.toast.textContent = text;
+  ui.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 3200);
 }
 
 function renderClock() {
-  let big = '', small = '';
+  let big = '', small = '', urgent = false;
   const phase = state?.phase;
   if (view?.kind === 'live') {
     const race = view.race;
     if (phase === 'paddock') { big = f.clock(race.paddockEndsAt - serverNow()); small = 'to the bell'; }
-    else if (phase === 'running') { big = f.clock(race.finishAt - serverNow()); small = 'to go'; }
+    else if (phase === 'running') {
+      big = f.clock(race.finishAt - serverNow());
+      small = 'to go';
+      urgent = race.finishAt - serverNow() < 15000;
+    }
     else if (phase === 'photo') {
       const p = race.photo;
       big = 'Photo';
@@ -568,29 +1022,38 @@ function renderClock() {
     }
     else { big = 'Final'; small = 'official'; }
   } else if (view?.kind === 'replay') {
-    const t = (performance.now() - view.started) * REPLAY_SPEED;
+    const t = Math.max(0, (performance.now() - view.started) * REPLAY_SPEED);
     big = view.done ? 'Final' : f.clock(raceLength(view.race) - t);
     small = 'replay';
+    urgent = !view.done && t > 0 && raceLength(view.race) - t < 15000;
   } else if (phase === 'gathering') {
     big = '…';
     small = 'picking the field';
   }
-  const text = `${big}|${small}`;
+  const text = `${big}|${small}|${urgent}`;
   if (ui.clock.dataset.text === text) return;
   ui.clock.dataset.text = text;
-  ui.clock.replaceChildren(big, el('small', null, small));
+  ui.clock.classList.toggle('urgent', urgent);
+  if (!big) {
+    ui.clock.replaceChildren();
+    return;
+  }
+  const icon = el('span', 'clock-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  ui.clock.replaceChildren(icon, el('span', 'clock-big', big), el('span', 'clock-small', small));
 }
 
+let lastSlow = 0;
 function tick() {
+  const now = performance.now();
   if (view?.kind === 'replay' && !view.done) {
     const race = view.race;
-    const t = (performance.now() - view.started) * REPLAY_SPEED;
+    const t = (now - view.started) * REPLAY_SPEED;
     if (t >= raceLength(race)) {
       view.done = true;
-      track.setTargets(officialTargets(race));
-      addCall(officialLine(race));
+      startFinish(interp(view.frames, raceLength(race)) || race.runners.map(() => 0));
       renderRace();
-    } else {
+    } else if (t >= 0) {
       const p = interp(view.frames, t);
       if (p) track.setTargets(p);
       const sec = Math.floor(t / 1000);
@@ -600,7 +1063,15 @@ function tick() {
       }
     }
   }
+  stepFinish(now);
+  runIntro();
+  if (screenFor() !== screen) renderRace();
   renderClock();
+  if (now - lastSlow > 150) {
+    lastSlow = now;
+    renderDuel();
+    renderPickClock();
+  }
   requestAnimationFrame(tick);
 }
 
@@ -716,6 +1187,10 @@ ui.call.addEventListener('click', async () => {
   renderRace();
 });
 
+ui.justWatch.addEventListener('click', () => {
+  ui.race.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
+});
+
 // ---- start
 
 async function boot() {
@@ -732,6 +1207,8 @@ async function boot() {
   document.addEventListener('visibilitychange', syncStream);
   window.addEventListener('pagehide', closeStream);
   window.addEventListener('pageshow', syncStream);
+  window.addEventListener('scroll', queueBarCheck, { passive: true });
+  window.addEventListener('resize', queueBarCheck);
   requestAnimationFrame(tick);
 }
 

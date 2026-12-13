@@ -2,72 +2,104 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Long Tail Derby</title>
   <meta name="description" content="Up to eight tokens from new Solana pools race for three minutes. Pick one and try to beat the Monkey. No money involved.">
+  <meta name="theme-color" content="#0b2a1d">
+  <link rel="preload" href="/assets/fonts/LilitaOne-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-  <header class="top">
-    <div class="brand">
-      <h1>Long Tail Derby</h1>
-      <p class="tagline">Up to eight tokens from Solana pools opened in the last hour race for three minutes on their real prices. Pick one. Try to beat the Monkey. No money involved.</p>
+<body data-screen="empty">
+  <header class="bar">
+    <h1 class="logo">
+      <a href="/">
+        <span class="logo-mark" aria-hidden="true"></span>
+        <span class="logo-text"><span>Long Tail</span> <b>Derby</b></span>
+      </a>
+    </h1>
+    <div class="bar-mid">
+      <span id="status" class="chip">Loading</span>
+      <span id="bar-race" class="bar-race"></span>
     </div>
-    <div class="top-side">
-      <span id="status" class="pill">Loading</span>
-      <button id="call" class="btn btn-call" type="button" hidden>Call the next race</button>
+    <div class="bar-side">
+      <span class="nomoney">No money involved</span>
+      <button id="call" class="btn btn-gold btn-call" type="button" hidden>Call the next race</button>
     </div>
   </header>
 
-  <main>
-    <section class="race" aria-label="Race">
+  <main id="main">
+    <p class="explainer">Up to eight tokens from Solana pools opened in the last hour race for three minutes on their real prices. The horse in front has gained the most since the bell. Pick one in the paddock and try to beat the Monkey.</p>
+    <div id="notice" class="notice" role="status" hidden></div>
+
+    <section id="race" class="race" aria-labelledby="race-title">
       <div class="race-head">
-        <div>
-          <h2 id="race-title">Waiting for a race</h2>
-          <p id="race-sub" class="sub"></p>
+        <h2 id="race-title">Loading</h2>
+        <p id="race-sub" class="sub"></p>
+      </div>
+      <div class="arena">
+        <div id="track"></div>
+        <div class="hud">
+          <div id="clock" class="clock" aria-live="off"></div>
+          <div id="stage-msg" class="stage-msg" hidden>
+            <b id="stage-msg-title"></b>
+            <span id="stage-msg-sub"></span>
+          </div>
         </div>
-        <div id="clock" class="clock" aria-live="off"></div>
-      </div>
-      <div id="notice" class="notice" hidden></div>
-      <div id="gathering" class="gathering" hidden>Picking the field: reading new Solana pools and checking which are still trading.</div>
-      <div id="track" class="track"></div>
-      <div class="race-foot">
-        <ol id="caller" class="caller" aria-live="polite"></ol>
-        <span class="src"><a class="attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by Coingecko API</a> · Monkey's block from Solana</span>
+        <div id="strip" class="strip"></div>
+        <div id="wait" class="wait" role="status" hidden></div>
+        <div id="caller-box" class="caller-box" hidden>
+          <ol id="caller" class="caller" aria-live="polite"></ol>
+        </div>
+        <div class="board-panel">
+          <div id="board" class="board"></div>
+          <div id="duel" class="duel"></div>
+          <p class="src"><a class="attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by Coingecko API</a> · Monkey's block from Solana</p>
+        </div>
       </div>
     </section>
 
-    <section id="result" class="panel result" hidden aria-label="Result"></section>
+    <section id="result" class="result" aria-labelledby="result-title" hidden></section>
 
-    <section class="panel" aria-label="Runners">
-      <div class="panel-head">
-        <h2>The field</h2>
-        <span class="src"><a class="attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by Coingecko API</a> · Monkey's block from Solana</span>
+    <section id="field" class="field" aria-labelledby="field-title">
+      <div class="field-head">
+        <div class="field-intro">
+          <h2 id="field-title">The field</h2>
+          <p id="field-sub" class="sub"></p>
+        </div>
+        <div id="monkey" class="monkey-card" hidden></div>
       </div>
-      <p id="monkey-line" class="sub"></p>
       <div id="cards" class="cards"></div>
+      <div class="field-foot">
+        <p class="fine">Form is Derby's own score from Coingecko data, not advice.</p>
+        <p class="src"><a class="attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by Coingecko API</a> · Monkey's block from Solana</p>
+      </div>
+      <div id="pickbar" class="pickbar" hidden>
+        <div class="pick-now" id="pick-now"></div>
+        <span class="pick-clock" id="pick-clock"></span>
+        <button id="just-watch" class="btn btn-ghost" type="button">Just watch</button>
+      </div>
     </section>
 
-    <section class="panel two-col">
-      <div>
+    <section id="numbers" class="numbers" aria-label="Stats and recent races">
+      <div class="panel">
         <h2>Does the form guide beat the Monkey?</h2>
         <p class="fine">Derby's own tally of the recorded races, worked out from Coingecko data.</p>
         <div id="stats"></div>
         <p id="record" class="record"></p>
       </div>
-      <div>
+      <div class="panel">
         <h2>Recent races</h2>
         <ol id="history" class="history"></ol>
       </div>
       <p class="src span-all"><a class="attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by Coingecko API</a> · Monkey's picks from Solana blocks</p>
     </section>
 
-    <section class="panel how">
-      <h2>How it works</h2>
+    <section id="how" class="how panel" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
       <ul>
         <li><b>The field.</b> Solana pools opened in the last hour with at least $10k of liquidity, and in the last hour 100 trades by at least 20 buyers and 20 sellers. Each needs a trade in the last 2 minutes and trades in 5 of the last 10 minutes (or 290 trades inside 10 minutes). Pools where one side outnumbers the other ten to one are left out.</li>
-        <li><b>Live positions.</b> Price change since the bell, from the Coingecko price stream. The horse in front has gained the most.</li>
+        <li><b>Live positions.</b> Price change since the bell, from the Coingecko price stream. The horse in front has gained the most. Gaps on the track are to scale within the field, so the whole field fits on screen.</li>
         <li><b>Official result.</b> After the finish the server reads each pool's trades on Solana and compares a trade just before the bell with one just before the finish. Both are linked. If the trades don't come through the API in time, both ends use Coingecko's price feed instead and the result says feed price. A race needs results for at least half the field, or it doesn't count.</li>
         <li><b>Reading a card.</b> Liquidity is the money in the pool for trading: the less there is, the more one trade moves the price. Many trades per wallet often means bots trading with themselves. What the creator's wallet made or lost counts only the tokens it has sold.</li>
         <li><b>The form guide.</b> A score out of 10: 40% the share of last-hour traders who bought, 30% the last five minutes of price, 30% whether the creator still holds. The top score is the form favourite. The form score is Derby's own, worked out from Coingecko data. It is not a Coingecko figure, and it is not advice. In the races recorded on 6 Dec 2026 the creator part was 0 for every runner.</li>
@@ -77,10 +109,12 @@
     </section>
   </main>
 
-  <footer class="foot">
-    <span>Prices, pools, trades and wallets come from the Coingecko API. The Monkey's blocks come from Solana.</span>
+  <footer class="credits">
+    <p>Prices, pools, trades and wallets come from the Coingecko API. The Monkey's blocks come from Solana.</p>
+    <p>Horses and racecourse rendered from models by Quaternius and Kenney (CC0). Icons by Lorc and Delapouite, <a href="https://game-icons.net" target="_blank" rel="noopener noreferrer">game-icons.net</a> (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
   </footer>
 
+  <div id="toast" class="toast" role="status" hidden></div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
