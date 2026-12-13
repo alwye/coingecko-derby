@@ -74,6 +74,8 @@ export function finishLineX(b, layout, runPx) {
 
 export const HOLD_MS = 300;
 export const MAX_LAG_MS = 1000;
+// A row showing this many % points more than the row above it is a clear pass, not a near tie.
+export const CLEAR_GAP = 0.5;
 // The value as the board shows it, to 0.1%.
 const shown = (v) => (priced(v) ? Number(v.toFixed(1)) : null);
 
@@ -82,8 +84,10 @@ const shown = (v) => (priced(v) ? Number(v.toFixed(1)) : null);
 // Rows sort by the value the board shows, to 0.1%; rows showing the same value keep their
 // previous order. A new order goes up only after it has held for 300 ms, so rows do not swap
 // back and forth. In a busy stretch the wanted order can change before it has held that long;
-// once the board has been out of date for a second it takes the current order anyway. Either
-// way a change comes at least 300 ms after the last one, so no row moves twice in 300 ms.
+// once the board has been out of date for a second it takes the current order anyway. A clear
+// pass (a row CLEAR_GAP or more above the row over it) does not wait for the hold: it goes up
+// as soon as 300 ms have passed since the last change. Every way, a change comes at least
+// 300 ms after the last one, so no row moves twice in 300 ms.
 // At the finish (final) the order goes up at once and follows placesOf.
 // Returns { order, places, rising, committedAt, pending, pendingSince, staleSince }: rising
 // lists the rows that moved up at the last change, to draw on top while they slide.
@@ -101,10 +105,16 @@ export function boardOrder(prev, values, now, { final = false, holdMs = HOLD_MS,
   if (final) return commit(prev, want, now);
   const staleSince = prev.staleSince ?? now;
   if (now - staleSince >= Math.max(maxLagMs, holdMs)) return commit(prev, want, now);
+  if (now - prev.committedAt >= holdMs && clearPass(prev.order, values)) return commit(prev, want, now);
   if (prev.pending && sameList(want, prev.pending)) {
     return now - prev.pendingSince >= holdMs ? commit(prev, want, now) : prev;
   }
   return { ...prev, pending: want, pendingSince: now, staleSince };
+}
+
+function clearPass(order, values) {
+  const s = values.map(shown);
+  return order.some((i, k) => k > 0 && s[i] !== null && (s[order[k - 1]] === null || s[i] - s[order[k - 1]] >= CLEAR_GAP - 1e-9));
 }
 
 function commit(prev, order, now) {

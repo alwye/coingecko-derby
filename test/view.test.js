@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   placesOf, prebellPlaces, noseTargets, leaderX, finishLineX, boardOrder, declutterPins, duelLine,
-  winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, MAX_LAG_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
+  winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, MAX_LAG_MS, CLEAR_GAP, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
 // The four races recorded on 6 Dec 2026 (docs/races).
@@ -313,6 +313,32 @@ test('boardOrder: a swap that undoes itself within 300 ms never shows', () => {
   for (let now = 250; now < 1000; now += 16) st = boardOrder(st, [2, 1], now);
   assert.deepEqual(st.order, [0, 1]);
   assert.equal(st.committedAt, 0);
+});
+
+test('boardOrder: a clear pass goes up 300 ms after the last change, whatever flickers lower down', () => {
+  // Runner 0 passes runner 1 by 2 points while the bottom pair swaps every 100 ms.
+  let st = boardOrder(null, [5, 6, 1, 1.05], 0);
+  assert.deepEqual(st.order, [1, 0, 3, 2]);
+  for (let now = 100; now <= 300; now += 100) {
+    const flick = (now / 100) % 2 ? [1.2, 1.1] : [1.1, 1.2];
+    st = boardOrder(st, [8, 6, ...flick], now);
+    assert.equal(st.order[0], now < 300 ? 1 : 0, `at ${now} ms`);
+  }
+  // On the recorded races a row never shows CLEAR_GAP above the row over it for longer than
+  // the 300 ms a change has to wait.
+  for (const r of RACES) {
+    for (const speed of [4, 1]) {
+      let st2 = null;
+      let since = null;
+      play(r, speed, (now, b, disp) => {
+        st2 = boardOrder(st2, disp, now);
+        const s = disp.map(shown);
+        const clear = st2.order.some((i, k) => k > 0 && s[i] !== null && (s[st2.order[k - 1]] === null || s[i] - s[st2.order[k - 1]] >= CLEAR_GAP - 1e-9));
+        since = clear ? since ?? now : null;
+        if (clear) assert.ok(now - since <= HOLD_MS + 17, `${r.id} ${speed}x: a clear pass waited ${now - since} ms`);
+      });
+    }
+  }
 });
 
 test('boardOrder: at the finish the order equals placesOf at once', () => {
