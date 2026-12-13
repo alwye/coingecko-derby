@@ -134,6 +134,11 @@ test('placesOf on the official % gives the official places of every recorded rac
   }
 });
 
+test('public/track.js has no copy of placesOf of its own', () => {
+  const src = fs.readFileSync(new URL('../public/track.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /function placesOf/);
+});
+
 test('places show – before the bell and for a runner with no price', () => {
   const r = race('20261206-042844-b376');
   const atBell = r.frames[0].slice(1);
