@@ -110,8 +110,8 @@ test('assets are cached for a week, the page is checked every time', () => {
     assert.equal(r.headers['cache-control'], 'no-cache', p);
     assert.deepEqual(r.body, Buffer.from(FILES['index.html']), p);
   }
-  // Scripts and styles outside /assets/ keep today's five minutes.
-  for (const p of ['/app.js', '/style.css', '/favicon.svg']) assert.equal(get(p).headers['cache-control'], 'public, max-age=300', p);
+  // Scripts and styles are checked every time too, so a redeploy never mixes two versions.
+  for (const p of ['/app.js', '/style.css', '/favicon.svg', '/data.json']) assert.equal(get(p).headers['cache-control'], 'no-cache', p);
 });
 
 test('a matching ETag gets a 304 with no body', () => {
@@ -123,7 +123,7 @@ test('a matching ETag gets a 304 with no body', () => {
     assert.equal(r.body, null);
     assert.equal(r.headers.etag, first.headers.etag);
     assert.equal(r.headers.vary, 'accept-encoding');
-    assert.equal(r.headers['cache-control'], 'public, max-age=300');
+    assert.equal(r.headers['cache-control'], 'no-cache');
   }
   assert.equal(get('/app.js', { 'if-none-match': '"other"' }).status, 200);
   assert.notEqual(get('/style.css').headers.etag, first.headers.etag);

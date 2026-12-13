@@ -38,10 +38,14 @@ export const TYPES = {
 // Text types shrink a lot with gzip. WebP, PNG and WOFF2 are compressed already.
 export const GZIP_TYPES = new Set(['.html', '.js', '.css', '.json', '.svg', '.ttf']);
 
+// The page, its scripts and styles are checked on every load (the ETag makes that a cheap 304),
+// so a redeploy never mixes old and new modules. Files under /assets/ are cached for a week;
+// the page asks for them with a version query (stage.js ASSET_VERSION, style.css), bumped when
+// they are rendered again.
 export const CACHE = {
   html: 'no-cache',
   assets: 'public, max-age=604800',
-  other: 'public, max-age=300',
+  other: 'no-cache',
 };
 
 function load(file, url) {

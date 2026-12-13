@@ -72,7 +72,25 @@ test('gallop sheets and the shadow sheet share one frame layout', () => {
   for (let k = 1; k <= 8; k++) assert.deepEqual(webpSize(path.join(dir, `portrait-${k}.webp`)), { w: 340, h: 280 });
 });
 
-test('public/ stays under the 1.5 MB budget', () => {
-  const total = walk(PUBLIC).reduce((a, f) => a + fs.statSync(f).size, 0);
-  assert.ok(total < 1.5e6, `public/ is ${total} bytes`);
+// The budget is what a first visit can download: every file the server serves, gzipped where
+// the server gzips it. Licence texts and ASSETS.md are never sent, so they do not count.
+// Measured 1.20 MB on 13 Dec 2026; the limit leaves room for one more rendered image.
+test('the files the page can load stay under 1.35 MB as sent', async () => {
+  const { createStatic } = await import('../src/static.js');
+  const site = createStatic(PUBLIC);
+  let total = 0;
+  for (const f of site.files.values()) total += (f.gzip || f.body).length;
+  assert.ok(total < 1.35e6, `the page's files are ${total} bytes as sent`);
+});
+
+// /assets/ is cached for a week, so the page asks for each file with a version query. stage.js,
+// app.js and style.css must ask for the same version, or a new script could draw an old sheet.
+test('every asset URL carries the one asset version', async () => {
+  const { ASSET_VERSION } = await import('../public/stage.js');
+  const css = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8');
+  const urls = [...css.matchAll(/url\('(\/assets\/[^']+)'\)/g)].map((m) => m[1]).filter((u) => !u.startsWith('/assets/fonts/'));
+  assert.ok(urls.length > 5);
+  for (const u of urls) assert.ok(u.endsWith(`?v=${ASSET_VERSION}`), u);
+  const app = fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8');
+  for (const m of app.matchAll(/\/assets\/[^`'"]+/g)) assert.match(m[0], /\?v=\$\{ASSET_VERSION\}$/, m[0]);
 });
