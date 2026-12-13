@@ -1,6 +1,6 @@
 import { Track, avatar, clothBadge, CLOTH, CLOTH_TEXT } from './track.js';
 import { ASSET_VERSION } from './stage.js';
-import { duelLine, winnerLine, finishValues, FINISH_HOLD_MS } from './view.js';
+import { duelLine, winnerLine, finishValues, postLeader, FINISH_HOLD_MS } from './view.js';
 import * as f from './format.js';
 
 const $ = (s) => document.querySelector(s);
@@ -176,10 +176,12 @@ class Caller {
   }
 }
 
-// Past the post: the caller starts again with who is in front on the live board.
-function postCall() {
-  const snap = track.snapshot();
-  const r = snap.leader === null ? null : runnerAt(view.race, snap.leader);
+// Past the post: the caller starts again with who is in front. values are the last live % per
+// runner, the values the board lands on, so the call names the board's leader at the post even
+// when the lead changes in the race's last second.
+function postCall(values) {
+  const lead = postLeader(values);
+  const r = lead >= 0 ? view.race.runners[lead] : null;
   clearCalls();
   addCall(r ? `Past the post. ${label(r)} is in front.` : 'Past the post.');
 }
@@ -414,7 +416,7 @@ function onState(s) {
     else mergeLive(liveRace);
     if (s.phase === 'photo' && !view.announced.has('photo')) {
       view.announced.add('photo');
-      postCall();
+      postCall(streamValues());
     }
     if (s.phase === 'result' && view.race.result && prevPhase && prevPhase !== 'result') refreshPanels();
   } else if (s.phase === 'gathering' && followLive) {
@@ -1186,8 +1188,9 @@ function tick() {
     const t = (now - view.started) * REPLAY_SPEED;
     if (t >= raceLength(race)) {
       view.done = true;
-      startFinish(interp(view.frames, raceLength(race)) || race.runners.map(() => 0));
-      postCall();
+      const end = interp(view.frames, raceLength(race)) || race.runners.map(() => 0);
+      startFinish(end);
+      postCall(end);
       renderRace();
     } else if (t >= 0) {
       const p = interp(view.frames, t);

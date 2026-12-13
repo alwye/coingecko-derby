@@ -149,6 +149,15 @@ export function boardLeader(st) {
   return a;
 }
 
+// The runner index the board lands on at the post, or -1, from the values it lands on (the last
+// live % per runner). The board's own rule at the finish: full figures, no leader while all
+// priced runners are level or the top two are equal. The caller names this horse at the post,
+// so it never names a horse the board is about to drop to 2nd.
+export function postLeader(values) {
+  if (allLevel(values)) return -1;
+  return boardLeader(boardOrder(null, values, 0, { final: true }));
+}
+
 // ---- number pins over the horses
 
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

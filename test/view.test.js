@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   placesOf, prebellPlaces, noseTargets, holdToBoard, leaderX, finishLineX, boardOrder, boardLeader, allLevel, declutterPins,
-  pinsFitBeside, duelLine, winnerLine, finishValues, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
+  pinsFitBeside, duelLine, winnerLine, finishValues, postLeader, MIN_SPREAD, NO_PRICE_GAP, HOLD_MS, FINISH_HOLD_MS, FINISH_EASE_MS,
 } from '../public/view.js';
 
 // The races recorded on 6 and 13 Dec 2026 (docs/races).
@@ -631,6 +631,47 @@ test('finishValues: hold the live %, ease to the official %, land on it exactly'
   const none = official.map((v, i) => (i === 0 ? null : v));
   assert.equal(finishValues(live, none, FINISH_HOLD_MS + 1).values[0], null);
   assert.equal(finishValues(live, none, 10).values[0], live[0]);
+});
+
+test('postLeader: past the post the caller names the leader the board lands on, in every recorded race', () => {
+  const dt = 1000 / 60;
+  const lane = (r, i) => (i >= 0 ? r.runners[i].lane : null);
+  const caught = [];
+  for (const r of RACES) {
+    const len = raceLength(r);
+    // A replay ends on the frames at the finish and holds them for FINISH_HOLD_MS; a live race
+    // ends on its last stream frame and holds it through the photo, at least 15 s.
+    for (const [speed, end, hold] of [[4, interp(r.frames, len), FINISH_HOLD_MS], [1, r.frames.at(-1).slice(1), 15000]]) {
+      let st = null;
+      let disp = null;
+      let at = 0;
+      play(r, speed, (now, b, d) => { st = boardOrder(st, d, now); disp = d; at = now; });
+      // Past the post the board sorts by the full figures while the shown values ease to the
+      // last live % (public/track.js). The call goes up as the board enters the post.
+      const call = lane(r, postLeader(end));
+      let first = null;
+      for (let k = dt; k <= hold; k += dt) {
+        disp = ease(disp, end, dt);
+        st = boardOrder(st, disp, at + k, { final: true });
+        const shown = lane(r, allLevel(st.values) ? -1 : boardLeader(st));
+        if (first === null) first = shown;
+        // From halfway through the hold the board shows the horse the caller named.
+        if (k >= hold / 2) assert.equal(shown, call, `${r.id} ${speed}x, ${Math.round(k)} ms after the post`);
+      }
+      if (first !== call) caught.push(`${r.id} ${speed}x`);
+    }
+  }
+  // In these two races the board's leader changed just after the post, on a replay and live, so
+  // a call read from the board at the post named the horse that ended 2nd: #1 for #5, #2 for #3.
+  assert.deepEqual(caught, ['20261213-035900-3289 4x', '20261213-035900-3289 1x', '20261213-071900-5819 4x', '20261213-071900-5819 1x']);
+  const replayCall = (id) => { const r = race(id); return r.runners[postLeader(interp(r.frames, raceLength(r)))].lane; };
+  assert.equal(replayCall('20261213-071900-5819'), 3);
+  assert.equal(replayCall('20261213-035900-3289'), 5);
+  // All level, a tie at the top, or no price: no leader.
+  assert.equal(postLeader([0, 0, 0]), -1);
+  assert.equal(postLeader([4.2, 4.2, 1]), -1);
+  assert.equal(postLeader([null, null]), -1);
+  assert.equal(postLeader([1, 4.21, 4.2]), 1);
 });
 
 test('winnerLine: trades, feed prices, a dead heat and no result', () => {
